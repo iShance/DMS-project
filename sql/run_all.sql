@@ -2,8 +2,8 @@
 =============================================================================
 AgriPulse - run_all.sql   (SQLCMD mode)
 =============================================================================
-Builds the whole warehouse from scratch (Bronze, Silver, Gold, semantic and
-ml objects), loads it and runs the quality checks.
+Builds the whole warehouse from scratch (ref, Bronze, Silver, Gold, semantic
+and ml objects), loads it and runs the quality checks.
 
 Easiest: run  build_database.bat  from the project root. It copies the data
 folder to C:\AgriPulse\data and runs this script.
@@ -31,6 +31,7 @@ Then, from the project root:
 :on error exit
 
 :r .\00_init.sql
+:r .\00_reference.sql
 :r .\01_bronze.sql
 :r .\02_silver.sql
 :r .\03_gold.sql
@@ -41,7 +42,8 @@ Then, from the project root:
 USE AgriPulse;
 GO
 
-EXEC bronze.load_bronze @data_path = N'$(DataPath)';
+EXEC ref.load_reference  @data_path = N'$(DataPath)';
+EXEC bronze.load_bronze  @data_path = N'$(DataPath)';
 EXEC silver.load_silver;
 EXEC gold.load_gold;
 GO

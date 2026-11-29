@@ -1,6 +1,6 @@
 # Data quality findings
 
-Everything below was found while profiling the four source files (`src/quality/checks.sql` and
+Everything below was found while profiling the six source files (`src/quality/checks.sql` and
 notebook 01 reproduce the numbers). These findings belong in the limitations section of the paper.
 
 ## 1. The rainfall file is a static long-term average (critical)
@@ -15,9 +15,11 @@ anything from rainfall *deviation*.
 Rainfall still works as a static aridity attribute (`rainfall_mm`, rain band of `dim_climate_band`),
 and that version is informative: semi-arid countries have 17.2 % shocks against 6.9 % in very humid ones.
 
-**Fix for a follow-up study:** replace the file with a real annual precipitation series, for example the
-CRU TS country averages published on the World Bank Climate Change Knowledge Portal. The pipeline only
-needs a new Bronze file with the same three columns.
+**Fixed with a new source.** ERA5 precipitation from the World Bank Climate Change Knowledge Portal
+(`data/raw/climate_era5.csv`, section 9) is a real annual series: 73 distinct values per country, a level
+that agrees with the Kaggle file (correlation 0.89), and an anomaly beyond ±5 % in 71 % of Gold rows. The
+models and rules use it (`precip_anomaly_pct`, `precip_z`, the weather condition); `rain_dev_pct` is kept
+only so the original feature sets reproduce.
 
 ## 2. Temperature has many records per country-year
 
@@ -82,10 +84,10 @@ regression target is winsorised at the 1st and 99th training percentiles.
 
 ## 8. Rejected rows and reconciliation
 
-Silver keeps every Bronze row it does not use in `silver.reject_log`, with the source table, the
-source's own key, the failing column, the raw value and the rule. The pandas pipeline builds the same
-log (`pipeline.build_silver()["reject_log"]`) and `tests/test_sql.py` checks that the two match row
-for row.
+Silver keeps every ref or Bronze row it does not use in `silver.reject_log`, with the source table, the
+source's own key, the failing column, the raw value (NULL when the cell was empty) and the rule. The
+pandas pipeline builds the same log (`pipeline.build_silver()["reject_log"]`) and `tests/test_sql.py`
+checks that the two match row for row.
 
 | source | rule | rows |
 |---|---|---|
@@ -93,10 +95,54 @@ for row.
 | `bronze.fao_yield` | missing or zero yield (FAO missing record) | 8 |
 | `bronze.wb_rainfall` | missing or non-numeric rainfall (blank or `..`) | 780 |
 | `bronze.wb_temperature` | missing or non-numeric temperature | 2,547 |
-| pesticides, country reference, aliases | – | 0 |
+| `bronze.wb_climate` | ISO3 code not in the country reference (aggregate or territory) | 9,198 |
+| pesticides, NASA POWER, country reference, aliases | – | 0 |
+| **total** | | **12,981** |
 
-The check `bronze_rows_equal_kept_rows_plus_rejects` (`src/quality/checks.sql`) proves that no row
-is lost silently: for every source, Bronze rows = rows kept in Silver + rejected rows. For rainfall the
+The check `raw_rows_equal_kept_rows_plus_rejects` (`src/quality/checks.sql`) proves that no row
+is lost silently: for every source, raw rows = rows kept in Silver + rejected rows. For rainfall the
 kept rows are the observed (not imputed) cells; for temperature they are the city records that were
-averaged. Every load also writes one row per table to `audit.load_log` (rows loaded, rows rejected,
-SUCCESS or FAILED).
+averaged; for the two weather sources they are the values filled in after pivoting (one per raw row).
+Every load also writes one row per table to `audit.load_log` (rows loaded, rows rejected, SUCCESS or
+FAILED).
+
+**Bug fixed (empty raw values).** `rainfall.csv` and `yield.csv` end their lines with CRLF. Bronze splits
+rows on LF, so an empty last cell reaches Silver as a lone carriage return. Silver stripped it but logged
+the result as an empty string, while the pandas pipeline logged NULL, so on SQL Server for Windows the
+two reject logs disagreed on the 774 blank rainfall cells (the Codespaces build converts the files to LF
+first and never showed it). Every raw value is now `NULLIF(..., '')`, and the logs match on every platform.
+
+**Check added (empty warehouse).** Every other check looks for bad rows, and an empty table has none, so
+an unloaded warehouse used to pass all of them. `every_table_is_loaded` fails when any ref, Bronze,
+Silver or Gold table is empty. Running a whole layer script in SSMS (for example `01_bronze.sql`) drops
+and recreates its tables empty; each script now starts with that warning.
+
+## 9. The weather sources (ERA5 country averages, NASA POWER)
+
+Added to measure the season's weather properly (temperature, humidity, precipitation, wind speed and a
+weather condition), mainly because the Kaggle rainfall is static (section 1).
+
+| check | result |
+|---|---|
+| coverage | all 119 Gold countries in both sources; every Gold crop-year has every weather value (check `fact_weather_complete`) |
+| completeness | ERA5: 246 codes x 3 variables x 1950-2022, no gaps (check `climate_series_without_gaps`), no missing values; NASA: 191 capitals x 4 parameters x 1981-2016, no `-999` fill values |
+| codes outside the reference | 42 ERA5 codes are aggregates or territories (Aruba, Greenland, ...): 9,198 rows rejected in Silver |
+| ERA5 vs Kaggle temperature | level correlation 0.94; year-to-year correlation within countries 0.84-0.87 |
+| ERA5 vs Kaggle rainfall level | correlation 0.89, but ERA5 changes every year |
+| NASA vs ERA5 | the highest temperature of the year is above the ERA5 annual mean in every country-year, the lowest below |
+| ranges | humidity 0-100 %, precipitation ≥ 0, wind ≥ 0, lowest ≤ highest temperature (check `weather_in_physical_range`) |
+
+Known limits:
+
+* **ERA5 country averages** (World Bank Climate Change Knowledge Portal) are area-weighted over the whole
+  country, including deserts and mountains with no crops.
+* **NASA POWER** is queried at one point per country, the capital city (coordinates from the World Bank
+  country API). For large countries (United States, Russia, Brazil, China, India, Australia) it describes
+  one region only. The portal has no wind speed, which is why NASA is used.
+* The portal's maximum and minimum temperature endpoints (`tasmax`, `tasmin`) returned the same values as
+  the mean temperature, and its annual extremes (`txx`, `tnn`) were implausible (27 °C as Indonesia's
+  hottest day), so they were not used; NASA provides the year's highest and lowest temperature instead.
+* **The weather condition is derived**, not observed: the year's ERA5 temperature and precipitation are
+  compared with the mean and standard deviation of the country's previous 30 years, and |z| ≥ 1 counts as
+  unusual. A fixed 1961-1990 normal was tried first and rejected: warming would make 84 % of the
+  2008-2013 crop-years "Hot", so the label would drift between the training and test years.

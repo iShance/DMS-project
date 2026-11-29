@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>AgriPulse Study Guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<!-- ============================================================ COVER -->
+<section class="cover">
+  <div class="eyebrow">Study guide for the team</div>
+  <h1>AgriPulse, explained</h1>
+  <p class="lead">What we built, how every part works, and how to present it at the Gold Layer evaluation.</p>
+  <p class="title-note">Project title: AgriPulse: A Lakehouse-Driven Data Mining Framework for Early Detection of
+    Climate-Induced Crop Yield Shocks</p>
+
+  <div class="box">
+    <div class="label">How to use this guide</div>
+    <p><b>30 minutes?</b> Read Part 1 (the story), Part 2 (the idea), Part 11 (lab day) and Part 13 (cheat sheet).</p>
+    <p><b>Two hours?</b> Read everything in order. Each part ends with a <b>Say it like this</b> box: a few
+      sentences you can say almost word for word.</p>
+    <p><b>Presenting as a group?</b> Part 11 suggests who explains what. Everyone should still read Parts 1, 2 and 13.</p>
+  </div>
+
+  <h3>Contents</h3>
+  <ol class="toc">
+    <li>The project in two minutes</li>
+    <li>The idea: what is a yield shock?</li>
+    <li>Words you must know</li>
+    <li>The data sources</li>
+    <li>The pipeline, and one record's journey</li>
+    <li>Bronze layer</li>
+    <li>Silver layer</li>
+    <li>Gold layer</li>
+    <li>What we found</li>
+    <li>Map of the project folder</li>
+    <li>Lab day: build, open, present</li>
+    <li>Questions you may be asked</li>
+    <li>Cheat sheet</li>
+  </ol>
+
+  <div class="box good">
+    <div class="label">The one sentence to remember</div>
+    <p>"We load six public data sources raw into Bronze, clean and unify them in Silver without losing any row, and
+      model them in Gold as a star schema with one row per country, crop and year, labelled as a shock when the yield
+      is at least 15&nbsp;% below its average of the previous five years."</p>
+  </div>
+  <p class="small">All numbers in this guide come from the project's own data and were checked against the SQL Server
+    warehouse.</p>
+</section>
+
+<!-- ============================================================ 1 -->
+<section class="part">
+  <h2><span class="num">1</span>The project in two minutes</h2>
+  <p class="part-sub">If you are asked "explain your project", tell this story. Learn its shape, not the exact words.</p>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"Our project is called AgriPulse. Governments usually learn that a harvest collapsed only after it happened. We
+      asked: can we detect a <b>yield shock</b>, a sharp drop in a country's crop yield compared with its own recent
+      years, from the season's weather and from pesticide use?</p>
+    <p>We used six public sources: crop yields and pesticide use from the FAO, rainfall and temperature from the World
+      Bank, and two weather sources we downloaded ourselves: temperature, humidity and precipitation from the World Bank
+      Climate portal, and wind speed and temperature extremes from NASA. We built a SQL Server warehouse in three layers:
+      Bronze keeps the files exactly as received, Silver cleans them and logs every row it rejects, and Gold is a star
+      schema with one row per country, crop and year.</p>
+    <p>Gold has 16,339 crop-years from 119 countries and 10 crops, 1990 to 2013; 10.2&nbsp;% of them are shocks. On top
+      of Gold we ran OLAP queries and data mining."</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>6</b><span>data sources, one Bronze table each</span></div>
+    <div class="stat"><b>220,482</b><span>raw rows loaded into Bronze</span></div>
+    <div class="stat"><b>16,339</b><span>crop-years in the Gold fact table</span></div>
+    <div class="stat"><b>10.2&nbsp;%</b><span>of crop-years are shocks (1,667)</span></div>
+    <div class="stat"><b>119</b><span>countries</span></div>
+    <div class="stat"><b>10</b><span>crops (maize, wheat, rice, ...)</span></div>
+    <div class="stat"><b>1990-2013</b><span>years covered</span></div>
+    <div class="stat"><b>19 / 19</b><span>data-quality checks pass</span></div>
+  </div>
+
+  <h3>The three research questions</h3>
+  <table class="keep">
+    <thead><tr><th style="width:42%">Question</th><th>Short answer</th></tr></thead>
+    <tbody>
+      <tr><td><b>RQ1.</b> Can a yield shock be detected from the season's weather and pesticide use?</td>
+          <td>Weather alone gives only a weak signal (ROC-AUC 0.57-0.63). Adding crop, region, climate type and last
+            year's result makes it useful: ROC-AUC 0.78, and 52&nbsp;% of shocks are caught.</td></tr>
+      <tr><td><b>RQ2.</b> Which weather and input conditions go with shocks?</td>
+          <td>Dry years, especially hot and dry ones: the driest fifth of years has 15.7&nbsp;% shocks, the wettest
+            8.3&nbsp;%. Dry climates with low pesticide use: 20-22&nbsp;%.</td></tr>
+      <tr><td><b>RQ3.</b> Do the patterns differ by crop and region?</td>
+          <td>Yes. Sorghum 18.3&nbsp;% shocks, yams 5.0&nbsp;%; Sub-Saharan Africa 14.5&nbsp;%, South Asia
+            2.6&nbsp;%.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>The layers in one line each</h3>
+  <table class="keep">
+    <thead><tr><th style="width:14%">Layer</th><th style="width:34%">What it is</th><th>In our project</th></tr></thead>
+    <tbody>
+      <tr><td><b>Bronze</b></td><td>The raw data, copied exactly</td><td>6 tables, one per source file; every column is
+        text; each row records its file and load time</td></tr>
+      <tr><td><b>Silver</b></td><td>Clean, typed, consistent data</td><td>Types fixed, country names unified,
+        duplicates removed, gaps filled; rejected rows go to a reject log</td></tr>
+      <tr><td><b>Gold</b></td><td>A model ready for analysis</td><td>Star schema: <code>fact_crop_year</code> and 5
+        dimensions, with the shock label</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ 2 -->
+<section class="part flow">
+  <h2><span class="num">2</span>The idea: what is a yield shock?</h2>
+  <p class="part-sub">The label we predict, explained with a real example.</p>
+
+  <p><b>Yield</b> is how much crop is harvested per area of land. The FAO measures it in hg/ha (hectograms per hectare):
+    10&nbsp;hg/ha = 1&nbsp;kg/ha. For example, 6,154 hg/ha means 615&nbsp;kg of wheat per hectare.</p>
+  <p><b>Why not compare yields directly?</b> Yield levels differ hugely between countries and crops, so a low number
+    does not mean a bad year. Instead, every country-crop series is compared with <b>its own recent past</b>.</p>
+
+  <table class="keep">
+    <thead><tr><th style="width:20%">Term</th><th>Definition</th></tr></thead>
+    <tbody>
+      <tr><td><b>Baseline</b></td><td>Average yield of the 5 previous calendar years, same country and crop (at least 3
+        of them must exist)</td></tr>
+      <tr><td><b>Deviation</b></td><td><code>yield_dev_pct = (yield / baseline - 1) x 100</code></td></tr>
+      <tr><td><b>Shock</b></td><td><code>is_shock = 1</code> when the deviation is -15&nbsp;% or worse, otherwise 0.
+        This is the label we want to predict.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Worked example: Morocco, wheat, 2007 (a drought year)</h3>
+  <figure>
+    <svg viewBox="0 0 640 230" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="11">
+      <line x1="60" y1="190" x2="620" y2="190" stroke="#9aa3ad"/>
+      <g fill="#5b6270" text-anchor="end">
+        <text x="54" y="194">0</text><text x="54" y="149">5,000</text><text x="54" y="104">10,000</text>
+        <text x="54" y="59">15,000</text><text x="54" y="14">20,000</text>
+      </g>
+      <g stroke="#e8ebf0"><line x1="60" y1="145" x2="620" y2="145"/><line x1="60" y1="100" x2="620" y2="100"/>
+        <line x1="60" y1="55" x2="620" y2="55"/><line x1="60" y1="10" x2="620" y2="10"/></g>
+      <g fill="#9ec5f4">
+        <rect x="80" y="74.9" width="60" height="115.1"/><rect x="170" y="35.0" width="60" height="155.0"/>
+        <rect x="260" y="27.3" width="60" height="162.7"/><rect x="350" y="97.6" width="60" height="92.4"/>
+        <rect x="440" y="6.7" width="60" height="183.3"/>
+      </g>
+      <rect x="530" y="134.6" width="60" height="55.4" fill="#e5622a"/>
+      <g fill="#1f2328" text-anchor="middle" font-weight="600">
+        <text x="110" y="70">12,793</text><text x="200" y="30">17,220</text><text x="290" y="22">18,082</text>
+        <text x="380" y="92">10,261</text><text x="470" y="3">20,365</text><text x="560" y="129">6,154</text>
+      </g>
+      <g fill="#5b6270" text-anchor="middle">
+        <text x="110" y="206">2002</text><text x="200" y="206">2003</text><text x="290" y="206">2004</text>
+        <text x="380" y="206">2005</text><text x="470" y="206">2006</text><text x="560" y="206" font-weight="700" fill="#e5622a">2007</text>
+      </g>
+      <line x1="70" y1="48.3" x2="610" y2="48.3" stroke="#173f6b" stroke-dasharray="5 4"/>
+      <text x="612" y="44" fill="#173f6b" text-anchor="end" font-weight="600">baseline 15,744</text>
+      <line x1="70" y1="69.6" x2="610" y2="69.6" stroke="#e5622a" stroke-dasharray="2 3"/>
+      <text x="612" y="82" fill="#e5622a" text-anchor="end">-15&#160;% line: 13,383</text>
+      <text x="290" y="224" fill="#5b6270" text-anchor="middle">the 5 previous years = the baseline window</text>
+    </svg>
+    <figcaption>Figure 1. Morocco's wheat yield (hg/ha). 2007 falls far below the -15&nbsp;% line, so it is a shock.</figcaption>
+  </figure>
+<pre>baseline  = (12,793 + 17,220 + 18,082 + 10,261 + 20,365) / 5 = 15,744.2 hg/ha
+deviation = 6,154 / 15,744.2 - 1 = -0.609  ->  -60.9 %
+label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
+
+  <h3>What we try to predict it from (the features)</h3>
+  <table>
+    <thead><tr><th style="width:30%">Feature</th><th>Meaning</th><th class="n" style="width:18%">Morocco 2007</th></tr></thead>
+    <tbody>
+      <tr><td><code>prev_yield_dev_pct</code>, <code>prev_is_shock</code></td><td>Last year's deviation and label
+        (known before this season)</td><td class="n">+44.2&nbsp;%, no</td></tr>
+      <tr><td><code>precip_anomaly_pct</code></td><td>This year's precipitation vs the country's 1961-1990 average (ERA5)</td>
+        <td class="n">-30.6&nbsp;%</td></tr>
+      <tr><td><code>humidity_anomaly_pp</code></td><td>This year's humidity vs the 1961-1990 average, in points</td>
+        <td class="n">-3.9</td></tr>
+      <tr><td><code>temp_anomaly_c</code></td><td>Temperature minus the country's 1961-1990 average</td>
+        <td class="n">+0.51&nbsp;°C</td></tr>
+      <tr><td><code>temp_max_c</code>, <code>wind_speed_ms</code></td><td>Hottest temperature of the year and mean wind
+        speed at the capital (NASA)</td><td class="n">33.9&nbsp;°C, 2.8&nbsp;m/s</td></tr>
+      <tr><td><code>weather_condition</code></td><td>Hot / Cool and Dry / Wet compared with the previous 30 years</td>
+        <td class="n">Normal</td></tr>
+      <tr><td><code>pesticide_intensity</code></td><td>log10(1 + tonnes of pesticide used)</td><td class="n">4.14</td></tr>
+      <tr><td><code>crop_name</code>, <code>region</code>, <code>rainfall_mm</code></td><td>Which crop, which region, how
+        dry the country is in general</td><td class="n">Wheat, MENA, 346&nbsp;mm</td></tr>
+    </tbody>
+  </table>
+
+  <div class="box warn">
+    <div class="label">A weakness we found, and how we fixed it</div>
+    <p>The Kaggle rainfall file repeats one long-term average every year (188 of 192 countries), so its "rainfall
+      deviation" is zero for 97.7&nbsp;% of rows: it could never show that 2007 was dry. We added <b>ERA5
+      precipitation</b>, which changes every year: for Morocco 2007 it shows 31&nbsp;% less rain than normal. Its
+      z-score (-0.89) is just short of the "Dry" cut-off of -1, so the condition is Normal; 2005 (z&nbsp;=&nbsp;-1.43)
+      is labelled Dry, and was also a shock.</p>
+  </div>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"A yield shock means the yield is at least 15&nbsp;% below the average of the previous five years for the same
+      country and crop. We compare each series with its own past because yield levels differ so much between countries.
+      Morocco's wheat in 2007 was 6,154 hg/ha against a baseline of 15,744: minus 61&nbsp;%, so it is a shock."</p>
+  </div>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="part flow">
+  <h2><span class="num">3</span>Words you must know</h2>
+  <p class="part-sub">Each word with where it appears in our project.</p>
+
+  <h3>Data warehouse</h3>
+  <table class="compact">
+    <thead><tr><th style="width:22%">Word</th><th style="width:44%">Meaning</th><th>In AgriPulse</th></tr></thead>
+    <tbody>
+      <tr><td><b>Data warehouse</b></td><td>A database built for analysis: it combines many sources and is mostly read</td><td>the <code>AgriPulse</code> database</td></tr>
+      <tr><td><b>ELT</b></td><td>Extract, Load raw, then Transform inside the database</td><td>raw into Bronze, SQL into Silver and Gold</td></tr>
+      <tr><td><b>Medallion</b></td><td>Layers of rising quality: Bronze, Silver, Gold</td><td>our whole design</td></tr>
+      <tr><td><b>Schema</b></td><td>A folder inside the database</td><td><code>ref</code>, <code>bronze</code>, <code>silver</code>, <code>gold</code>, <code>semantic</code>, <code>ml</code>, <code>audit</code></td></tr>
+      <tr><td><b>Grain</b></td><td>What exactly one row means. Always say it first</td><td>one country x crop x year</td></tr>
+      <tr><td><b>Fact table</b></td><td>Measurements, with keys to the dimensions</td><td><code>gold.fact_crop_year</code></td></tr>
+      <tr><td><b>Dimension</b></td><td>Descriptions used to filter and group facts</td><td>country, crop, year, climate band, weather condition</td></tr>
+      <tr><td><b>Star schema</b></td><td>One fact table joined to dimensions around it</td><td>Part 8</td></tr>
+      <tr><td><b>Surrogate key</b></td><td>A meaningless integer key made by the warehouse</td><td><code>country_key = 74</code> is Morocco</td></tr>
+      <tr><td><b>Natural key</b></td><td>A key from the real world</td><td>country name, crop name, year</td></tr>
+      <tr><td><b>Master data</b></td><td>Reference lists the team maintains, not a source</td><td>schema <code>ref</code>: country list, name aliases</td></tr>
+      <tr><td><b>Provenance</b></td><td>Where a row came from and when</td><td><code>source_file</code>, <code>ingested_at</code></td></tr>
+      <tr><td><b>Reconciliation</b></td><td>Proof that no row was lost between layers</td><td>raw rows = kept rows + rejected rows</td></tr>
+      <tr><td><b>Audit log</b></td><td>A record of every load: rows, success or failure</td><td><code>audit.load_log</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>SQL</h3>
+  <table class="compact">
+    <thead><tr><th style="width:22%">Word</th><th style="width:44%">Meaning</th><th>In AgriPulse</th></tr></thead>
+    <tbody>
+      <tr><td><b>Stored procedure</b></td><td>Saved SQL code you run with EXEC</td><td><code>bronze.load_bronze</code>, <code>silver.load_silver</code>, <code>gold.load_gold</code></td></tr>
+      <tr><td><b>View</b></td><td>A saved SELECT that looks like a table</td><td><code>gold.vw_ml_dataset</code></td></tr>
+      <tr><td><b>BULK INSERT</b></td><td>Fast load of a file into a table</td><td>Bronze loads</td></tr>
+      <tr><td><b>TRY_CAST</b></td><td>Convert a value; NULL instead of an error if it fails</td><td>typing in Silver</td></tr>
+      <tr><td><b>Window function</b></td><td>A calculation over related rows: LAG, AVG() OVER, ROW_NUMBER</td><td>last year's yield, baseline, duplicates</td></tr>
+      <tr><td><b>Pivot</b></td><td>Turn rows into columns</td><td>weather sources in Silver, OLAP Q3 and Q10</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Analysis and data mining</h3>
+  <table class="compact">
+    <thead><tr><th style="width:22%">Word</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><b>OLAP</b></td><td>Summaries across dimensions: roll-up, drill-down, slice, dice, pivot, cube (<code>sql/06_analytics.sql</code>)</td></tr>
+      <tr><td><b>Classification</b></td><td>Predict a category (shock yes / no) from features</td></tr>
+      <tr><td><b>Train / test split</b></td><td>Learn on 1990-2007, test on 2008-2013, so the model never sees the future</td></tr>
+      <tr><td><b>Leakage</b></td><td>Giving the model information it could not have. No feature uses the current yield</td></tr>
+      <tr><td><b>Precision / recall</b></td><td>Of the alarms, how many were right / of the real shocks, how many were caught</td></tr>
+      <tr><td><b>ROC-AUC</b></td><td>How well shocks are ranked above normal years: 0.5 = guessing, 1.0 = perfect</td></tr>
+      <tr><td><b>z-score</b></td><td>How unusual a value is, in standard deviations from the average</td></tr>
+      <tr><td><b>Association rule</b></td><td>"IF A and B THEN shock"; lift = how many times more likely than average</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="part flow">
+  <h2><span class="num">4</span>The data sources</h2>
+  <p class="part-sub">Six sources, stored unchanged in <code>data/raw/</code>. Full details: <code>docs/data_source_register.csv</code>.</p>
+
+  <table>
+    <thead><tr><th>File</th><th>Publisher</th><th>One row is</th><th class="n">Rows</th><th>Years</th></tr></thead>
+    <tbody>
+      <tr><td><code>yield.csv</code></td><td>FAO (via Kaggle)</td><td>yield of one crop, country, year</td><td class="n">56,717</td><td>1961-2016</td></tr>
+      <tr><td><code>rainfall.csv</code></td><td>World Bank (via Kaggle)</td><td>average rainfall of a country-year</td><td class="n">6,727</td><td>1985-2017</td></tr>
+      <tr><td><code>temp.csv</code></td><td>World Bank (via Kaggle)</td><td>one city/station temperature record</td><td class="n">71,311</td><td>1743-2013</td></tr>
+      <tr><td><code>pesticides.csv</code></td><td>FAO (via Kaggle)</td><td>pesticide use of a country-year</td><td class="n">4,349</td><td>1990-2016</td></tr>
+      <tr><td><code>climate_era5.csv</code> <span class="tag new">weather</span></td><td>World Bank Climate portal (ERA5)</td><td>temperature, humidity or precipitation of a country-year, averaged over the whole country</td><td class="n">53,874</td><td>1950-2022</td></tr>
+      <tr><td><code>weather_nasa_power.csv</code> <span class="tag new">weather</span></td><td>NASA POWER</td><td>highest / lowest temperature or wind speed of a year, at the capital</td><td class="n">27,504</td><td>1981-2016</td></tr>
+    </tbody>
+  </table>
+  <p class="small">The first four come from the Kaggle "Crop Yield Prediction Dataset". The two weather files were
+    downloaded on 2026-11-29 by <code>python -m src.ingest.fetch_weather</code>.</p>
+
+  <p><b>10 crops</b> in four groups: Cereals (maize, wheat, rice, sorghum), Roots &amp; Tubers (potatoes, sweet potatoes,
+    cassava, yams), Oilseeds (soybeans), Starchy Fruits (plantains).</p>
+
+  <h3>Two reference files we wrote (schema <code>ref</code>, not Bronze)</h3>
+  <p>Every source spells countries differently ("Iran (Islamic Republic of)" vs "Iran", "China, mainland" vs "China").
+    If names do not match, the sources cannot be joined. So we keep one official list (210 countries with ISO3 code and
+    region) and 41 aliases that map other spellings to it. These are <b>master data</b> written by the team, not data
+    sources, so they live in their own schema <code>ref</code>. That is why Bronze has exactly six tables for six
+    sources.</p>
+
+  <h3>Problems we found in the raw data</h3>
+  <table>
+    <thead><tr><th style="width:42%">Problem</th><th style="width:24%">How much</th><th>What Silver does</th></tr></thead>
+    <tbody>
+      <tr><td>FAO "China" row adds up mainland China, Hong Kong, Macao and Taiwan, which are also listed</td><td>448 rows</td><td>rejected (else China counts twice)</td></tr>
+      <tr><td>A yield of 0 means FAO has no record</td><td>8 rows</td><td>rejected</td></tr>
+      <tr><td>Empty or ".." rainfall values</td><td>780 cells</td><td>rejected; the year filled with the country average and flagged</td></tr>
+      <tr><td>Kaggle rainfall repeats one value every year</td><td>188 of 192 countries</td><td>kept as a dryness level; ERA5 gives the yearly values</td></tr>
+      <tr><td>Several temperature records per country-year</td><td>up to 52</td><td>averaged to one value</td></tr>
+      <tr><td>Empty temperatures</td><td>2,547 rows</td><td>rejected</td></tr>
+      <tr><td>ERA5 file also covers regions and territories (e.g. Aruba)</td><td>42 codes, 9,198 rows</td><td>rejected (not in the country list)</td></tr>
+      <tr><td>Weather files have one row per variable</td><td>3-4 rows per country-year</td><td>pivoted to one row per country-year</td></tr>
+    </tbody>
+  </table>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"We have six sources: FAO yields and pesticides, World Bank rainfall and temperature from Kaggle, and two weather
+      sources we downloaded: ERA5 country averages for temperature, humidity and precipitation, and NASA data for
+      temperature extremes and wind. Two small reference files we wrote unify the country names; they are master data,
+      so they sit in their own schema, not in Bronze."</p>
+  </div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section class="part flow">
+  <h2><span class="num">5</span>The pipeline, and one record's journey</h2>
+  <p class="part-sub">Data flows from left to right. Each arrow is one stored procedure. <code>START_HERE.bat</code>
+    runs all of it.</p>
+
+  <div class="flow-diagram">
+    <div class="stage files"><h4>Files</h4><code>data/raw/</code> 6 CSV files<small><code>data/reference/</code> 2 files</small></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage bronze"><h4>Bronze</h4>6 tables, all text, + file and load time<small>220,482 rows<br>(+ <code>ref</code>: 251)</small></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage silver"><h4>Silver</h4>typed, names unified, duplicates removed, gaps filled<small>reject log: 12,981</small></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage gold"><h4>Gold</h4>star schema: 1 fact + 5 dimensions<small>16,339 fact rows</small></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage use"><h4>Use</h4>OLAP, metrics, data mining<small>predictions back in SQL</small></div>
+  </div>
+  <p class="small" style="text-align:center">Procedures: <code>ref.load_reference</code>, <code>bronze.load_bronze</code>,
+    <code>silver.load_silver</code>, <code>gold.load_gold</code>. Every load writes one row per table to
+    <code>audit.load_log</code>.</p>
+
+  <h3>Follow one record: Morocco, wheat, 2007</h3>
+  <ol class="steps">
+    <li><b>File.</b> Line 34,042 of <code>data/raw/yield.csv</code>, exactly as downloaded:
+<pre>QC,Crops,143,Morocco,5419,Yield,15,Wheat,2007,2007,hg/ha,6154</pre></li>
+    <li><b>Bronze.</b> The same 12 values as text in <code>bronze.fao_yield</code>, plus <code>source_file</code> and the
+      load time. Nothing is changed.</li>
+    <li><b>Silver.</b> A typed, checked row in <code>silver.fao_yield</code>: <code>country_name = 'Morocco'</code>,
+      <code>crop_group = 'Cereals'</code>, <code>year = 2007</code>, <code>yield_hg_ha = 6154.00</code>. The other sources
+      are cleaned the same way: two temperature records (17.93 and 17.99&nbsp;°C) are averaged to 17.96; ERA5 gives
+      229&nbsp;mm of precipitation and 49.8&nbsp;% humidity; NASA gives 33.9&nbsp;°C as the hottest temperature.</li>
+    <li><b>Gold.</b> One fact row: <code>country_key = 74</code>, <code>crop_key = 9</code>, <code>year_key = 2007</code>,
+      climate band "Temperate / Semi-arid", weather condition "Normal"; baseline 15,744.2, deviation -60.9&nbsp;%,
+      <code>is_shock = 1</code>, last year +44.2&nbsp;%, precipitation anomaly -30.6&nbsp;%.</li>
+    <li><b>Use.</b> The row counts in the Middle East &amp; North Africa shock rate and is one of the 1,667 shocks the
+      models learn from.</li>
+  </ol>
+
+  <div class="box">
+    <div class="label">Why Morocco is "Temperate / Semi-arid"</div>
+    <p>Its 1961-1990 average temperature is 17.45&nbsp;°C (10-20&nbsp;°C = Temperate) and its long-term rainfall is
+      346&nbsp;mm (250-500&nbsp;mm = Semi-arid). The climate band describes the country's normal climate; the weather
+      condition describes one particular year.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 6 -->
+<section class="part">
+  <h2><span class="num">6</span>Bronze layer</h2>
+  <p class="part-sub"><code>sql/00_init.sql</code>, <code>sql/00_reference.sql</code>, <code>sql/01_bronze.sql</code></p>
+
+  <p><b>Goal:</b> an exact copy of every source file inside SQL Server, with nothing changed. If something goes wrong
+    later, we can always go back to Bronze.</p>
+  <ul>
+    <li><code>00_init.sql</code> creates the database and 7 schemas (<code>ref</code>, <code>bronze</code>,
+      <code>silver</code>, <code>gold</code>, <code>semantic</code>, <code>ml</code>, <code>audit</code>) and the table
+      <code>audit.load_log</code>.</li>
+    <li><code>00_reference.sql</code> creates <code>ref.country</code> and <code>ref.country_alias</code> and the
+      procedure <code>ref.load_reference</code>.</li>
+    <li><code>01_bronze.sql</code> creates 6 tables (one per source), 6 load views and <code>bronze.load_bronze</code>.</li>
+  </ul>
+
+<pre>CREATE TABLE bronze.wb_rainfall (
+    area                           NVARCHAR(100),
+    year                           NVARCHAR(10),    <span class="c">-- even the year is text</span>
+    average_rain_fall_mm_per_year  NVARCHAR(30),
+    source_file  NVARCHAR(500),                     <span class="c">-- provenance: which file</span>
+    ingested_at  DATETIME2 NOT NULL DEFAULT SYSDATETIME()   <span class="c">-- provenance: when</span>
+);</pre>
+
+  <div class="box">
+    <div class="label">Why is every column text?</div>
+    <p>The raw files contain empty cells, ".." markers and other bad values. If <code>year</code> were INT, one bad value
+      would stop the whole load. As text everything loads, and Silver decides what to do. NVARCHAR keeps names like
+      Côte d'Ivoire.</p>
+  </div>
+
+  <h3>How <code>bronze.load_bronze</code> loads a file</h3>
+<pre>TRUNCATE TABLE bronze.wb_rainfall;                 <span class="c">-- full reload</span>
+BULK INSERT bronze.v_wb_rainfall_load              <span class="c">-- through a view with only the CSV columns</span>
+FROM 'C:\AgriPulse\data\raw\rainfall.csv'
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', FIELDTERMINATOR = ',',
+      ROWTERMINATOR = '0x0a', CODEPAGE = '65001', TABLOCK);
+UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp provenance, then log to audit.load_log</span></pre>
+  <table class="compact keep">
+    <thead><tr><th style="width:30%">Option</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td><code>FORMAT = 'CSV'</code></td><td>values such as "Rice, paddy" contain commas inside quotes</td></tr>
+      <tr><td><code>CODEPAGE = '65001'</code></td><td>the files are UTF-8 (names like Côte d'Ivoire)</td></tr>
+      <tr><td><code>ROWTERMINATOR = '0x0a'</code></td><td>works for both Windows and Unix line ends</td></tr>
+      <tr><td>through a view</td><td>the file has no provenance columns; the view lists only the CSV columns</td></tr>
+      <tr><td>dynamic SQL</td><td>BULK INSERT does not accept a variable path, so the command is built as text</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Result</h3>
+  <table class="keep">
+    <thead><tr><th>Bronze table</th><th class="n">Rows</th><th>What profiling shows</th></tr></thead>
+    <tbody>
+      <tr><td><code>fao_yield</code></td><td class="n">56,717</td><td>212 country names, 10 crops; 8 zero yields; 448 "China" rows</td></tr>
+      <tr><td><code>wb_rainfall</code></td><td class="n">6,727</td><td>774 empty + 6 ".."; only 31 of 33 years</td></tr>
+      <tr><td><code>wb_temperature</code></td><td class="n">71,311</td><td>137 countries, 1743-2013; 2,547 empty</td></tr>
+      <tr><td><code>fao_pesticides</code></td><td class="n">4,349</td><td>168 country names; no empty values</td></tr>
+      <tr><td><code>wb_climate</code></td><td class="n">53,874</td><td>246 codes x 3 variables x 73 years; no empty values</td></tr>
+      <tr><td><code>nasa_power</code></td><td class="n">27,504</td><td>191 capitals x 4 values x 36 years; no missing data</td></tr>
+    </tbody>
+  </table>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"Bronze is an exact copy of the six source files: one table per file, every column text so the load never fails.
+      Each row records which file it came from and when. The procedure truncates each table, loads it with BULK INSERT
+      and logs the result in <code>audit.load_log</code>. Nothing is cleaned here. Our two reference files are master
+      data, so they are loaded the same way but into the <code>ref</code> schema."</p>
+  </div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section class="part flow">
+  <h2><span class="num">7</span>Silver layer</h2>
+  <p class="part-sub"><code>sql/02_silver.sql</code></p>
+
+  <p><b>Goal:</b> clean, typed data with one row per key, one name per country so the sources can be joined, and no
+    silent loss: every rejected row is written to <code>silver.reject_log</code> with its reason.</p>
+
+  <table class="keep">
+    <thead><tr><th>Silver table</th><th>One row is</th><th class="n">Rows</th></tr></thead>
+    <tbody>
+      <tr><td><code>country</code>, <code>country_alias</code></td><td>a country / a spelling (from <code>ref</code>)</td><td class="n">210 / 41</td></tr>
+      <tr><td><code>fao_yield</code></td><td>country x crop x year</td><td class="n">56,261</td></tr>
+      <tr><td><code>wb_rainfall</code></td><td>country x year, complete 1985-2017</td><td class="n">6,336</td></tr>
+      <tr><td><code>wb_temperature</code></td><td>country x year (records averaged)</td><td class="n">27,479</td></tr>
+      <tr><td><code>fao_pesticides</code></td><td>country x year</td><td class="n">4,349</td></tr>
+      <tr><td><code>wb_climate</code></td><td>country x year: temperature, humidity, precipitation</td><td class="n">14,892</td></tr>
+      <tr><td><code>nasa_power</code></td><td>country x year: highest / lowest temperature, wind</td><td class="n">6,876</td></tr>
+      <tr><td><code>reject_log</code></td><td>one rejected row</td><td class="n">12,981</td></tr>
+    </tbody>
+  </table>
+
+  <h3>The cleaning rules</h3>
+  <ol class="steps">
+    <li><b>Convert safely.</b> <code>TRY_CAST(NULLIF(TRIM(value), '') AS FLOAT)</code>: trim spaces, turn an empty string
+      into NULL, then convert. TRY_CAST returns NULL instead of an error for a value like "..".</li>
+    <li><b>One name per country.</b> Each spelling is replaced by its official name through the alias table ("Iran
+      (Islamic Republic of)" becomes "Iran"). The weather sources use ISO3 codes, matched to the country list.</li>
+    <li><b>Yield.</b> Keep only yields in hg/ha; remove the "China" total (448) and zero yields (8); keep one row per
+      country, crop and year with <code>ROW_NUMBER()</code>; add the crop group.</li>
+    <li><b>Rainfall.</b> Build every country x every year 1985-2017; where no valid value exists, use the country average
+      and set <code>is_imputed = 1</code> (389 country-years), so filled values are never mistaken for measured ones.</li>
+    <li><b>Temperature.</b> Average the city records of each country-year (68,764 records become 27,479 country-years).</li>
+    <li><b>Weather sources.</b> Reject codes outside the country list and out-of-range values, then pivot the rows
+      into columns: <code>MAX(CASE WHEN variable = 'tas' THEN value END) AS temp_c</code>, and so on.</li>
+  </ol>
+
+  <h3>The proof that nothing is lost</h3>
+  <table class="keep">
+    <thead><tr><th>Source</th><th class="n">Raw rows</th><th class="n">Kept</th><th class="n">Rejected</th><th>Reason</th></tr></thead>
+    <tbody>
+      <tr><td>yield</td><td class="n">56,717</td><td class="n">56,261</td><td class="n">456</td><td>China total 448, zero yield 8</td></tr>
+      <tr><td>rainfall (observed cells)</td><td class="n">6,727</td><td class="n">5,947</td><td class="n">780</td><td>empty or ".."</td></tr>
+      <tr><td>temperature (records)</td><td class="n">71,311</td><td class="n">68,764</td><td class="n">2,547</td><td>empty</td></tr>
+      <tr><td>pesticides</td><td class="n">4,349</td><td class="n">4,349</td><td class="n">0</td><td></td></tr>
+      <tr><td>ERA5 climate (values)</td><td class="n">53,874</td><td class="n">44,676</td><td class="n">9,198</td><td>region or territory code</td></tr>
+      <tr><td>NASA weather (values)</td><td class="n">27,504</td><td class="n">27,504</td><td class="n">0</td><td></td></tr>
+    </tbody>
+  </table>
+  <p>For every source, raw rows = kept + rejected. The check <code>raw_rows_equal_kept_rows_plus_rejects</code> proves it.
+    An empty raw value is logged as NULL, the same on every computer.</p>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"Silver cleans Bronze. We convert numbers with TRY_CAST so bad values become NULL instead of errors, map every
+      country spelling to one name, remove the FAO China total and zero yields, keep one row per key, average the city
+      temperatures, fill missing rainfall years with a flag, and turn the weather files into one row per country-year.
+      Nothing is deleted silently: all 12,981 rejected rows are in the reject log with their reason."</p>
+  </div>
+</section>
+
+<!-- ============================================================ 8 -->
+<section class="part flow">
+  <h2><span class="num">8</span>Gold layer</h2>
+  <p class="part-sub"><code>sql/03_gold.sql</code>, <code>sql/05_feature_views.sql</code></p>
+
+  <p><b>Grain:</b> one row per country x crop x year, 1990-2013. A row exists when the shock label and the four Kaggle
+    sources exist: <b>16,339 rows</b>, 119 countries, 10 crops. The weather sources add 13 columns to every row; they
+    are joined with LEFT JOIN, so they never remove a row.</p>
+
+  <figure>
+    <img src="img/star_schema.png" alt="Gold star schema" style="max-height:118mm">
+    <figcaption>Figure 2. The star schema: the fact table in the middle, five dimensions around it.</figcaption>
+  </figure>
+
+  <table class="keep">
+    <thead><tr><th>Dimension</th><th class="n">Rows</th><th>Describes</th></tr></thead>
+    <tbody>
+      <tr><td><code>dim_country</code></td><td class="n">119</td><td>name, ISO3, region, normal temperature and rainfall</td></tr>
+      <tr><td><code>dim_crop</code></td><td class="n">10</td><td>crop name, FAO code, crop group</td></tr>
+      <tr><td><code>dim_year</code></td><td class="n">24</td><td>year, decade, five-year period</td></tr>
+      <tr><td><code>dim_climate_band</code></td><td class="n">20</td><td>the country's normal climate: 4 temperature x 5 rainfall bands</td></tr>
+      <tr><td><code>dim_weather_condition</code></td><td class="n">9</td><td>the year's weather: Cool / Normal / Hot x Dry / Normal / Wet</td></tr>
+    </tbody>
+  </table>
+
+  <h3>How <code>gold.load_gold</code> works</h3>
+  <ol class="steps">
+    <li><b>Normals:</b> each country's average temperature, humidity and rainfall for 1961-1990.</li>
+    <li><b>Densify</b> each yield series to one row per calendar year (missing years = NULL), so "previous year" always
+      means the calendar year before.</li>
+    <li><b>History and label</b> with window functions:
+<pre>AVG(yield_hg_ha) OVER (PARTITION BY country_name, crop_name ORDER BY year
+                       ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING) AS baseline
+<span class="c">-- the 5 years before this one, never the current year</span></pre>
+      then the deviation, the label, and <code>LAG</code> for last year's result.</li>
+    <li><b>Weather:</b> anomalies against 1961-1990, and z-scores against the <b>previous 30 years</b>
+      (<code>ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING</code>). A z of +1 or more is Hot, -1 or less is Dry, and so on.</li>
+    <li><b>Join</b> the four Kaggle sources (INNER JOIN) and the two weather sources (LEFT JOIN), 1990-2013.</li>
+    <li><b>Build the dimensions</b> with surrogate keys (<code>ROW_NUMBER()</code>) and insert the fact rows.</li>
+  </ol>
+
+  <div class="box">
+    <div class="label">Why compare with the previous 30 years?</div>
+    <p>Against the fixed 1961-1990 average, warming would make 84&nbsp;% of the 2008-2013 years "Hot". Comparing with the
+      previous 30 years keeps the label fair over time.</p>
+  </div>
+
+  <h3>How we know Gold is right</h3>
+  <table class="compact keep">
+    <thead><tr><th>Check</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>one row per country x crop x year (<code>fact_grain_unique</code>)</td><td>PASS</td></tr>
+      <tr><td>every key exists in its dimension (<code>fact_no_orphan_keys</code>)</td><td>PASS</td></tr>
+      <tr><td>every row has its weather values (<code>fact_weather_complete</code>)</td><td>PASS</td></tr>
+      <tr><td>the label matches the -15&nbsp;% rule (<code>label_matches_threshold</code>)</td><td>PASS</td></tr>
+      <tr><td>no table is empty (<code>every_table_is_loaded</code>)</td><td>PASS</td></tr>
+      <tr><td>SQL Gold compared row by row with an independent Python version</td><td>0 differences</td></tr>
+    </tbody>
+  </table>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"Gold is a star schema. The fact table has one row per country, crop and year, 16,339 rows, with five dimensions:
+      country, crop, year, climate band and weather condition. Window functions compute last year's result and a
+      five-year baseline that never includes the current year, then the shock label. The weather condition compares each
+      year with the previous 30 years. Checks prove the grain is unique, every key exists and the label matches the rule."</p>
+  </div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section class="part flow">
+  <h2><span class="num">9</span>What we found</h2>
+  <p class="part-sub">From <code>sql/06_analytics.sql</code> and the notebooks. Full write-up: <code>reports/findings.md</code>.</p>
+
+  <div class="cols">
+    <div>
+      <h3>Shock rate by crop and region</h3>
+      <table class="compact keep">
+        <thead><tr><th>Group</th><th class="n">Shock rate</th></tr></thead>
+        <tbody>
+          <tr><td>Sorghum</td><td class="n">18.3&nbsp;%</td></tr>
+          <tr><td>Soybeans</td><td class="n">12.6&nbsp;%</td></tr>
+          <tr><td>Yams</td><td class="n">5.0&nbsp;%</td></tr>
+          <tr><td>Sub-Saharan Africa</td><td class="n">14.5&nbsp;%</td></tr>
+          <tr><td>Europe &amp; Central Asia</td><td class="n">11.5&nbsp;%</td></tr>
+          <tr><td>South Asia</td><td class="n">2.6&nbsp;%</td></tr>
+          <tr><td>Semi-arid climate</td><td class="n">17.2&nbsp;%</td></tr>
+          <tr><td>Very humid climate</td><td class="n">6.9&nbsp;%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>Other findings</h3>
+      <table class="compact keep">
+        <thead><tr><th>Finding</th><th class="n">Value</th></tr></thead>
+        <tbody>
+          <tr><td>Shock after a shock year</td><td class="n">38.6&nbsp;%</td></tr>
+          <tr><td>Shock after a normal year</td><td class="n">6.9&nbsp;%</td></tr>
+          <tr><td>Dry years / wet years</td><td class="n">13.7 / 7.1&nbsp;%</td></tr>
+          <tr><td>Hot &amp; dry years</td><td class="n">14.4&nbsp;%</td></tr>
+          <tr><td>Cereals in dry / wet years</td><td class="n">16.9 / 6.7&nbsp;%</td></tr>
+          <tr><td>Low / high pesticide use</td><td class="n">12.5 / 7.2&nbsp;%</td></tr>
+          <tr><td>1990s / 2000s / 2010s</td><td class="n">11.0 / 9.8 / 9.4&nbsp;%</td></tr>
+          <tr><td>Worst year</td><td class="n">1992: 15.6&nbsp;%</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <figure>
+    <img src="../../reports/figures/fig17_shock_rate_weather.png" alt="Shock rate by weather condition">
+    <figcaption>Figure 3. Dry years, above all hot and dry ones, have the most shocks; the driest fifth of years has about
+      twice the shock rate of the wettest.</figcaption>
+  </figure>
+
+  <h3>Predicting shocks (notebook 02)</h3>
+  <p>Train on 1990-2007, test on 2008-2013. Five classifiers are compared (Decision Tree, Naive Bayes, k-NN, Bagging,
+    AdaBoost) on five feature sets; the decision threshold is chosen on the training years only.</p>
+  <table class="keep">
+    <thead><tr><th>Features</th><th class="n">Test ROC-AUC</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Original climate features only</td><td class="n">0.52-0.57</td><td>barely better than guessing</td></tr>
+      <tr><td>Climate + new weather data</td><td class="n">0.57-0.63</td><td>a weak but real signal</td></tr>
+      <tr><td>+ crop, region, last year's result</td><td class="n">0.76</td><td>useful</td></tr>
+      <tr class="hl"><td>Everything (best model: Bagging)</td><td class="n">0.784</td><td>catches 206 of 394 shocks (52&nbsp;%)</td></tr>
+      <tr><td>Simple rule "a shock follows a shock"</td><td class="n">0.655</td><td>the baseline to beat</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Most important features:</b> last year's result, then the humidity anomaly, the general dryness of the
+      country, the crop and the hottest temperature of the year.</li>
+    <li><b>Strongest rule (decision tree):</b> IF last year was more than 19.7&nbsp;% below its baseline AND the lowest
+      temperature is above 6.8&nbsp;°C AND humidity is not above normal, THEN 57&nbsp;% shocks (5.4 times the average).</li>
+    <li><b>Strongest recipe (association rules):</b> a hot and dry year with medium pesticide use gives 22&nbsp;% shocks,
+      2.2 times the average.</li>
+  </ul>
+
+  <div class="box say">
+    <div class="label">Say it like this</div>
+    <p>"Weather alone gives a weak signal, but a real one: dry and hot years have about twice the shocks. Combined with
+      crop, region and last year's result, our best model reaches a ROC-AUC of 0.78 and catches about half of the shocks
+      in the test years, 2008 to 2013, which it never saw during training."</p>
+  </div>
+</section>
+
+<!-- ============================================================ 10 -->
+<section class="part flow">
+  <h2><span class="num">10</span>Map of the project folder</h2>
+  <p class="part-sub">The folders follow the course skeleton (<code>DM_DW_Project_Skeleton_SQLServer</code>).</p>
+<div class="tree">AgriPulse/
+├── README.md                <span class="d">start here: summary, checklist, how to run</span>
+├── START_HERE.bat           <span class="d">ONE CLICK: checks, builds the database, opens everything</span>
+├── build_database.bat       <span class="d">builds only the database (needs sqlcmd)</span>
+├── data/
+│   ├── raw/                 <span class="d">the 6 source files, unchanged</span>
+│   ├── reference/           <span class="d">our 2 country files (schema ref)</span>
+│   └── exports/             <span class="d">Gold exported as CSV by the Python pipeline</span>
+├── sql/
+│   ├── 00_init.sql          <span class="d">database, 7 schemas, audit.load_log</span>
+│   ├── 00_reference.sql     <span class="d">REF: country list + aliases</span>
+│   ├── 01_bronze.sql        <span class="d">BRONZE: 6 tables + bronze.load_bronze</span>
+│   ├── 02_silver.sql        <span class="d">SILVER: 8 tables + reject_log + silver.load_silver</span>
+│   ├── 03_gold.sql          <span class="d">GOLD: 5 dimensions + fact + gold.load_gold</span>
+│   ├── 04_semantic.sql      <span class="d">metric catalog + metric views</span>
+│   ├── 05_feature_views.sql <span class="d">gold.vw_ml_dataset, gold.features_shock</span>
+│   ├── 06_analytics.sql     <span class="d">OLAP: ROLLUP, CUBE, PIVOT, slice, dice, drill-down</span>
+│   ├── 07_ml_outputs.sql    <span class="d">tables for the model's predictions</span>
+│   ├── demo_queries.sql     <span class="d">the queries to run during the presentation</span>
+│   └── run_all.sql          <span class="d">runs everything in order</span>
+├── src/
+│   ├── ingest/              <span class="d">pipeline.py (same rules in Python), fetch_weather.py</span>
+│   ├── quality/             <span class="d">checks.sql (19 checks), profiling.sql, data_dictionary.py</span>
+│   ├── semantic/, mining/   <span class="d">metric validation, models and scoring</span>
+│   └── config.py, db.py     <span class="d">settings and database connection</span>
+├── semantic/metrics.yml     <span class="d">the 9 business metrics</span>
+├── notebooks/               <span class="d">01 EDA + OLAP, 02 classification, 03 association rules</span>
+├── tests/                   <span class="d">58 automated tests (pytest)</span>
+├── reports/                 <span class="d">findings.md, 17 figures, result tables</span>
+└── docs/                    <span class="d">the three layer reports, PROJECT_SPEC.md, source register,</span>
+                             <span class="d">data dictionary, this guide</span></div>
+
+  <div class="box">
+    <div class="label">Two implementations, one result</div>
+    <p>The same Bronze, Silver and Gold rules exist twice: in SQL (the official warehouse) and in Python
+      (<code>src/ingest/pipeline.py</code>). They were compared row by row and are identical. This proves the SQL logic
+      is correct and lets the notebooks run on any computer.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 11 -->
+<section class="part">
+  <h2><span class="num">11</span>Lab day: build, open, present</h2>
+  <p class="part-sub">Rehearse this on a laptop before the evaluation, not in the lab.</p>
+
+  <h3>Build everything with one click</h3>
+  <p>Double-click <b><code>START_HERE.bat</code></b> in the project folder. It takes about two minutes and asks before
+    installing anything:</p>
+  <ol class="steps">
+    <li>finds SQL Server (offers to install SQL Server Express if missing) and SSMS;</li>
+    <li>copies the data files to <code>C:\AgriPulse\data</code>, a folder SQL Server can read;</li>
+    <li>builds and loads ref, Bronze, Silver and Gold, then runs the 19 quality checks;</li>
+    <li>if Python is installed, validates the 9 metrics and writes the model's predictions;</li>
+    <li>opens SSMS with the scripts, the three reports and the project folder.</li>
+  </ol>
+  <p class="small">If it cannot find your server: <code>START_HERE.bat -Server .\SQLEXPRESS</code>. Everything it prints is
+    saved in <code>setup_log.txt</code>.</p>
+
+  <div class="box warn">
+    <div class="label">Never run a whole layer script during the presentation</div>
+    <p>Executing all of <code>01_bronze.sql</code>, <code>02_silver.sql</code> or <code>03_gold.sql</code> in SSMS drops
+      and recreates its tables, which then stay empty. Select one query in <code>sql/demo_queries.sql</code> and run only
+      that. If it happens anyway, run <code>START_HERE.bat</code> again.</p>
+  </div>
+
+  <h3>Show the items in the instructor's order</h3>
+  <table>
+    <thead><tr><th style="width:24%">Required item</th><th style="width:36%">Open</th><th>Point to</th></tr></thead>
+    <tbody>
+      <tr><td>Sources and datasets</td><td><code>docs/data_source_register.csv</code>, <code>data/raw</code></td><td>6 sources: links, rows, years</td></tr>
+      <tr><td>Idea and question</td><td><code>docs/PROJECT_SPEC.md</code></td><td>problem and the 3 questions</td></tr>
+      <tr><td>Bronze script</td><td><code>sql/01_bronze.sql</code></td><td>text columns, provenance, BULK INSERT</td></tr>
+      <tr><td>Bronze database</td><td>SSMS: <code>bronze.*</code> (6 tables)</td><td><code>SELECT TOP 10 * FROM bronze.fao_yield;</code></td></tr>
+      <tr><td>Bronze report</td><td><code>docs/bronze_report.docx</code></td><td>profiling, source problems</td></tr>
+      <tr><td>Silver script</td><td><code>sql/02_silver.sql</code></td><td>TRY_CAST, aliases, reject log, pivot</td></tr>
+      <tr><td>Silver database</td><td>SSMS: <code>silver.*</code></td><td>rejects by reason; Egypt 1988 imputed</td></tr>
+      <tr><td>Silver report</td><td><code>docs/silver_report.docx</code></td><td>reconciliation table</td></tr>
+      <tr><td>Gold script</td><td><code>sql/03_gold.sql</code></td><td>star schema, window functions, label</td></tr>
+      <tr><td>Gold database</td><td>SSMS: <code>gold.*</code></td><td><code>SELECT * FROM gold.dim_weather_condition;</code></td></tr>
+      <tr><td>Gold report</td><td><code>docs/gold_report.docx</code></td><td>star schema, checks, first results</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Suggested split</h3>
+  <table class="keep">
+    <thead><tr><th style="width:12%">Person</th><th>Presents</th><th style="width:22%">Must know</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>The idea and the sources (story, questions, the six sources)</td><td>Parts 1, 2, 4</td></tr>
+      <tr><td>2</td><td>Bronze (script, database, report)</td><td>Part 6</td></tr>
+      <tr><td>3</td><td>Silver (script, database, report, quality checks)</td><td>Part 7</td></tr>
+      <tr><td>4</td><td>Gold (star schema, script, database, report, results)</td><td>Parts 8, 9</td></tr>
+    </tbody>
+  </table>
+  <p class="small">With 3 people, person 1 also presents Bronze. Everyone reads Parts 1, 2, 12 and 13.</p>
+
+  <h3>If something goes wrong</h3>
+  <table class="keep">
+    <thead><tr><th style="width:45%">You see</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>"Cannot bulk load ... file access rights"</td><td>The data must be in <code>C:\AgriPulse\data</code>, not on the Desktop or OneDrive. START_HERE copies it there.</td></tr>
+      <tr><td>"Login failed" or "server was not found"</td><td>Use <code>START_HERE.bat -Server .\SQLEXPRESS</code> (or <code>localhost</code>).</td></tr>
+      <tr><td>A table is empty in SSMS</td><td>A layer script was run as a whole. Run <code>START_HERE.bat</code> again.</td></tr>
+      <tr><td>"Invalid object name ..."</td><td>Run the scripts in order, starting from <code>00_init.sql</code>, or run START_HERE.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ 12 -->
+<section class="part flow">
+  <h2><span class="num">12</span>Questions you may be asked</h2>
+  <p class="part-sub">Short, honest answers. Read them aloud once.</p>
+
+  <div class="qa-group">Idea and data</div>
+  <div class="qa"><p class="q">What problem does your project solve?</p><p class="a">Detecting sharp crop-yield drops
+    (yield shocks) from weather and input data, and finding which conditions go with shocks.</p></div>
+  <div class="qa"><p class="q">Where does your data come from?</p><p class="a">Four files from the Kaggle Crop Yield
+    Prediction Dataset (FAO yields and pesticides, World Bank rainfall and temperature), ERA5 weather from the World Bank
+    Climate portal, and NASA POWER. Plus two reference files we wrote.</p></div>
+  <div class="qa"><p class="q">Why only 1990 to 2013?</p><p class="a">The four Kaggle sources overlap only there:
+    pesticides start in 1990, temperature ends in 2013. Yield history from 1961 still gives 1990 its baseline.</p></div>
+  <div class="qa"><p class="q">Why -15&nbsp;% and five years?</p><p class="a">-15&nbsp;% is a clearly harmful drop that
+    still happens often enough to learn from (10&nbsp;% of crop-years); it is a parameter of <code>gold.load_gold</code>.
+    Five years follows the recent level, because yields rise over time with better technology.</p></div>
+  <div class="qa"><p class="q">Why are the reference files not in Bronze?</p><p class="a">They are master data written by
+    the team, not data sources. Bronze holds exactly the six sources; the reference lists sit in the <code>ref</code>
+    schema.</p></div>
+
+  <div class="qa-group">Bronze and Silver</div>
+  <div class="qa"><p class="q">Why three layers instead of loading clean data directly?</p><p class="a">Bronze keeps the
+    original data, so the cleaning can be rerun and checked against the source. Silver holds the cleaning rules, Gold
+    the business model, and each layer can be checked on its own.</p></div>
+  <div class="qa"><p class="q">Why are all Bronze columns NVARCHAR?</p><p class="a">So the load never fails on a bad value
+    and Bronze stays an exact copy. Types are applied in Silver with TRY_CAST.</p></div>
+  <div class="qa"><p class="q">What is the difference between CAST and TRY_CAST?</p><p class="a">CAST stops the load on a
+    bad value; TRY_CAST returns NULL.</p></div>
+  <div class="qa"><p class="q">How do you join sources that spell countries differently?</p><p class="a">With the alias
+    table: 41 spellings map to 210 official names. The weather sources use ISO3 codes, matched to the same list.</p></div>
+  <div class="qa"><p class="q">Do you delete bad data?</p><p class="a">Never silently. All 12,981 rejected rows are in
+    <code>silver.reject_log</code> with table, key, column, value and reason, and a check proves raw rows = kept +
+    rejected.</p></div>
+  <div class="qa"><p class="q">How do you handle missing values?</p><p class="a">Rejected rows go to the reject log. Missing
+    rainfall years are filled with the country average and flagged <code>is_imputed = 1</code>.</p></div>
+
+  <div class="qa-group">Gold</div>
+  <div class="qa"><p class="q">What is the grain of your fact table?</p><p class="a">One row per country x crop x year,
+    1990-2013: 16,339 rows. The primary key is (country_key, crop_key, year_key).</p></div>
+  <div class="qa"><p class="q">Why surrogate keys?</p><p class="a">Small integer keys make joins faster and do not change
+    if a name's spelling changes. For year, the key is the year itself.</p></div>
+  <div class="qa"><p class="q">Why no FOREIGN KEY constraints?</p><p class="a">Each load empties the tables with TRUNCATE,
+    which foreign keys forbid. The check <code>fact_no_orphan_keys</code> verifies every key instead.</p></div>
+  <div class="qa"><p class="q">How is the weather condition decided?</p><p class="a">The year's temperature and precipitation
+    are compared with the country's previous 30 years in standard deviations: +1 or more is Hot or Wet, -1 or less is
+    Cool or Dry. Neither source reports a condition, so we derive it this way.</p></div>
+  <div class="qa"><p class="q">Why are only 119 countries in Gold?</p><p class="a">A crop-year needs all four Kaggle
+    sources; 90 countries lack temperature, pesticide or rainfall data (for example Ethiopia and Nigeria).</p></div>
+
+  <div class="qa-group">Analysis</div>
+  <div class="qa"><p class="q">Why split train and test by time?</p><p class="a">A random split lets the model learn from
+    later years and "predict" the past. We train on 1990-2007 and test on 2008-2013.</p></div>
+  <div class="qa"><p class="q">Why not use accuracy?</p><p class="a">Only 10&nbsp;% of crop-years are shocks, so "never a
+    shock" is already 90&nbsp;% accurate and useless. We use precision, recall, F1 and ROC-AUC.</p></div>
+  <div class="qa"><p class="q">Is this a forecast before planting?</p><p class="a">No. The weather values cover the
+    harvest's own year, so the model detects a shock in the season it happens, before national statistics are
+    published.</p></div>
+  <div class="qa"><p class="q">What are the limitations?</p><p class="a">National yearly averages hide local and seasonal
+    extremes, NASA values are measured at the capital, the weather condition is derived, pesticide use has no cropland
+    area, and several food-insecure countries have no data.</p></div>
+</section>
+
+<!-- ============================================================ 13 -->
+<section class="part flow">
+  <h2><span class="num">13</span>Cheat sheet</h2>
+  <p class="part-sub">The numbers and words to have in your head.</p>
+  <div class="cols">
+    <div>
+      <table class="compact">
+        <thead><tr><th>What</th><th class="n">Value</th></tr></thead>
+        <tbody>
+          <tr><td>Sources / Bronze tables</td><td class="n">6 / 6</td></tr>
+          <tr><td>Raw rows in Bronze</td><td class="n">220,482</td></tr>
+          <tr><td>Yield rows (raw)</td><td class="n">56,717</td></tr>
+          <tr><td>ERA5 / NASA rows</td><td class="n">53,874 / 27,504</td></tr>
+          <tr><td>Countries / aliases (ref)</td><td class="n">210 / 41</td></tr>
+          <tr><td>Rejected in Silver</td><td class="n">12,981</td></tr>
+          <tr><td>China total / zero yields</td><td class="n">448 / 8</td></tr>
+          <tr><td>Rainfall years imputed</td><td class="n">389</td></tr>
+          <tr><td>Gold fact rows</td><td class="n">16,339</td></tr>
+          <tr><td>Countries / crops / years</td><td class="n">119 / 10 / 24</td></tr>
+          <tr><td>Shocks</td><td class="n">1,667 (10.2&nbsp;%)</td></tr>
+          <tr><td>Dimensions</td><td class="n">5</td></tr>
+          <tr><td>Weather conditions</td><td class="n">9</td></tr>
+          <tr><td>Threshold / baseline</td><td class="n">-15&nbsp;% / 5 years</td></tr>
+          <tr><td>Quality checks / tests / metrics</td><td class="n">19 / 58 / 9</td></tr>
+          <tr><td>Shock after a shock</td><td class="n">38.6&nbsp;%</td></tr>
+          <tr><td>Dry / wet years</td><td class="n">13.7 / 7.1&nbsp;%</td></tr>
+          <tr><td>Best model ROC-AUC</td><td class="n">0.784</td></tr>
+          <tr><td>Shocks caught (test)</td><td class="n">206 of 394</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <table class="compact">
+        <thead><tr><th>Word</th><th>In one line</th></tr></thead>
+        <tbody>
+          <tr><td><b>Grain</b></td><td>what one row means</td></tr>
+          <tr><td><b>Fact</b></td><td>measurements + keys</td></tr>
+          <tr><td><b>Dimension</b></td><td>descriptions to filter and group</td></tr>
+          <tr><td><b>Star schema</b></td><td>a fact with dimensions around it</td></tr>
+          <tr><td><b>Surrogate key</b></td><td>integer key made by the warehouse</td></tr>
+          <tr><td><b>Bronze</b></td><td>raw copy, all text, provenance</td></tr>
+          <tr><td><b>Silver</b></td><td>typed, cleaned, unified</td></tr>
+          <tr><td><b>Gold</b></td><td>star schema for analysis</td></tr>
+          <tr><td><b>ref</b></td><td>our country list and aliases</td></tr>
+          <tr><td><b>TRY_CAST</b></td><td>convert, NULL instead of error</td></tr>
+          <tr><td><b>LAG</b></td><td>value from last year</td></tr>
+          <tr><td><b>5 PRECEDING</b></td><td>the 5 rows before, not the current</td></tr>
+          <tr><td><b>Densify</b></td><td>add missing years as NULL rows</td></tr>
+          <tr><td><b>Imputed</b></td><td>filled in, not measured (flagged)</td></tr>
+          <tr><td><b>Reject log</b></td><td>where bad rows go, with a reason</td></tr>
+          <tr><td><b>Anomaly</b></td><td>this year minus the normal</td></tr>
+          <tr><td><b>z-score</b></td><td>how unusual, in standard deviations</td></tr>
+          <tr><td><b>ROC-AUC</b></td><td>ranking quality; 0.5 = guessing</td></tr>
+          <tr><td><b>Lift</b></td><td>times more likely than average</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

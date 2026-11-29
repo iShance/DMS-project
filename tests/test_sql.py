@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from src import config as cfg
-from src.mining import data
+from src.mining import data, score
 from src.quality.run_checks import load_checks
 from src.semantic import sync_metrics as semantic
 
@@ -51,7 +51,7 @@ def test_audit_log_row_counts_match_the_tables(engine):
                      ROW_NUMBER() OVER (PARTITION BY target_table ORDER BY load_id DESC) AS rn
               FROM audit.load_log WHERE status = 'SUCCESS') l
         WHERE rn = 1""", engine)
-    assert len(latest) == 17  # 6 Bronze + 6 Silver + 5 Gold tables
+    assert len(latest) == 22  # 2 ref + 6 Bronze + 8 Silver + 6 Gold tables
     with engine.connect() as con:
         for t in latest.itertuples():
             actual = con.exec_driver_sql(f"SELECT COUNT(*) FROM {t.target_table}").scalar()
@@ -87,6 +87,12 @@ def test_semantic_views_match_pandas(engine, ml):
     got = by_climate.set_index(["climate_band", "pesticide_use"]).crop_years
     pd.testing.assert_series_equal(expected.sort_index(), got.sort_index(), check_names=False)
 
+    by_weather = pd.read_sql("SELECT * FROM semantic.v_shock_rate_by_weather", engine)
+    expected = ml.groupby(["weather_condition", "crop_group"]).is_shock.agg(["size", "sum"]).reset_index()
+    got = expected.merge(by_weather, on=["weather_condition", "crop_group"], validate="one_to_one")
+    assert len(got) == len(by_weather) == len(expected)
+    assert (got["size"] == got.crop_years).all() and (got["sum"] == got.shocks).all()
+
 
 def _latest_run(engine):
     runs = pd.read_sql("SELECT * FROM ml.model_run", engine)
@@ -116,8 +122,8 @@ def test_ml_outputs_are_complete(engine):
 def test_ml_outputs_reproduce_the_reported_results(engine):
     runs = _latest_run(engine).set_index("model_name")
     report = pd.read_csv(cfg.PROJECT_ROOT / "reports" / "tables" / "classification_results.csv")
-    row = report[(report.model == "Bagging") & report.feature_set.str.startswith("C.")].iloc[0]
-    assert runs.loc["Bagging", "test_roc_auc"] == pytest.approx(row["Test ROC-AUC"], abs=1e-12)
+    row = report[(report.model == score.IMPROVED_MODEL) & (report.feature_set == score.FEATURE_SET)].iloc[0]
+    assert runs.loc[score.IMPROVED_MODEL, "test_roc_auc"] == pytest.approx(row["Test ROC-AUC"], abs=1e-12)
 
     # the SQL view recomputes detection from the stored predictions
     view = pd.read_sql("SELECT * FROM semantic.v_shock_detection WHERE is_latest_run = 1",

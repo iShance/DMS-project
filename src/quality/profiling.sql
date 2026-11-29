@@ -14,20 +14,27 @@ GO
 -- ===========================================================================
 -- Row counts per layer
 -- ===========================================================================
-SELECT 'bronze.fao_yield' AS table_name, COUNT(*) AS n FROM bronze.fao_yield
+SELECT 'ref.country' AS table_name, COUNT(*) AS n FROM ref.country
+UNION ALL SELECT 'ref.country_alias', COUNT(*) FROM ref.country_alias
+UNION ALL SELECT 'bronze.fao_yield', COUNT(*) FROM bronze.fao_yield
 UNION ALL SELECT 'bronze.wb_rainfall', COUNT(*) FROM bronze.wb_rainfall
 UNION ALL SELECT 'bronze.wb_temperature', COUNT(*) FROM bronze.wb_temperature
 UNION ALL SELECT 'bronze.fao_pesticides', COUNT(*) FROM bronze.fao_pesticides
+UNION ALL SELECT 'bronze.wb_climate', COUNT(*) FROM bronze.wb_climate
+UNION ALL SELECT 'bronze.nasa_power', COUNT(*) FROM bronze.nasa_power
 UNION ALL SELECT 'silver.country', COUNT(*) FROM silver.country
 UNION ALL SELECT 'silver.fao_yield', COUNT(*) FROM silver.fao_yield
 UNION ALL SELECT 'silver.wb_rainfall', COUNT(*) FROM silver.wb_rainfall
 UNION ALL SELECT 'silver.wb_temperature', COUNT(*) FROM silver.wb_temperature
 UNION ALL SELECT 'silver.fao_pesticides', COUNT(*) FROM silver.fao_pesticides
+UNION ALL SELECT 'silver.wb_climate', COUNT(*) FROM silver.wb_climate
+UNION ALL SELECT 'silver.nasa_power', COUNT(*) FROM silver.nasa_power
 UNION ALL SELECT 'silver.reject_log', COUNT(*) FROM silver.reject_log
 UNION ALL SELECT 'gold.dim_country', COUNT(*) FROM gold.dim_country
 UNION ALL SELECT 'gold.dim_crop', COUNT(*) FROM gold.dim_crop
 UNION ALL SELECT 'gold.dim_year', COUNT(*) FROM gold.dim_year
 UNION ALL SELECT 'gold.dim_climate_band', COUNT(*) FROM gold.dim_climate_band
+UNION ALL SELECT 'gold.dim_weather_condition', COUNT(*) FROM gold.dim_weather_condition
 UNION ALL SELECT 'gold.fact_crop_year', COUNT(*) FROM gold.fact_crop_year;
 
 -- ===========================================================================
@@ -76,7 +83,24 @@ FROM silver.reject_log
 GROUP BY source_table, reason
 ORDER BY source_table, rows_rejected DESC;
 
--- 5. Shock rate (class balance of the label)
+-- 5. The ERA5 precipitation changes every year, the Kaggle rainfall does not:
+--    distinct values per country (median over the Gold countries)
+SELECT
+    (SELECT AVG(CAST(n AS FLOAT)) FROM (SELECT COUNT(DISTINCT rainfall_mm) AS n FROM silver.wb_rainfall
+        WHERE is_imputed = 0 AND country_name IN (SELECT country_name FROM gold.dim_country)
+        GROUP BY country_name) r)                                        AS kaggle_rainfall_distinct_avg,
+    (SELECT AVG(CAST(n AS FLOAT)) FROM (SELECT COUNT(DISTINCT precip_mm) AS n FROM silver.wb_climate
+        WHERE country_name IN (SELECT country_name FROM gold.dim_country)
+        GROUP BY country_name) c)                                        AS era5_precip_distinct_avg;
+
+-- 6. Weather condition of the crop-years (ERA5 vs the previous 30 years)
+SELECT w.weather_condition, COUNT(*) AS crop_years
+FROM gold.fact_crop_year f
+JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
+GROUP BY w.weather_condition
+ORDER BY crop_years DESC;
+
+-- 7. Shock rate (class balance of the label)
 SELECT
     COUNT(*)                         AS fact_rows,
     SUM(CAST(is_shock AS INT))       AS shocks,

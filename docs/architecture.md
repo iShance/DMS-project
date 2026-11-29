@@ -3,29 +3,34 @@
 ## Data flow
 
 ```
+ data/reference/*.csv ──► REF (master data written by the team)   ref.load_reference
+                          country  country_alias (NVARCHAR + provenance)
  data/raw/*.csv ──┐
- data/reference/*.csv┤
-                         ▼
- ┌──────────────── BRONZE (raw, NVARCHAR) ────────────────┐
+                  ▼   (src/ingest/fetch_weather.py downloads the two weather files)
+ ┌──────────────── BRONZE (six sources, raw, NVARCHAR) ───┐
  │ fao_yield  wb_rainfall  wb_temperature  fao_pesticides │  bronze.load_bronze
- │ ref_country  ref_country_alias                         │  TRUNCATE + BULK INSERT
- │ + source_file, ingested_at (provenance)                │  through bronze.v_*_load
+ │ wb_climate (ERA5 country averages: tas, hurs, pr)      │  TRUNCATE + BULK INSERT
+ │ nasa_power (capital city: T2M_MAX/MIN, WS2M/_MAX)      │  through bronze.v_*_load
+ │ + source_file, ingested_at (provenance)                │
  └────────────────────────────────────────────────────────┘
                          ▼
  ┌──────────────── SILVER (typed, clean) ─────────────────┐
- │ country  country_alias                                 │  silver.load_silver
+ │ country  country_alias      (from ref)                 │  silver.load_silver
  │ fao_yield       country x crop x year                  │  trim, TRY_CAST, conform
  │ wb_rainfall     country x year (complete 1985-2017)    │  names, de-duplicate,
- │ wb_temperature  country x year (city records averaged) │  impute rainfall gaps
- │ fao_pesticides  country x year                         │
- │ reject_log      every Bronze row not kept + reason     │
+ │ wb_temperature  country x year (city records averaged) │  impute rainfall gaps,
+ │ fao_pesticides  country x year                         │  pivot the weather
+ │ wb_climate      country x year (long -> wide)          │  sources long -> wide
+ │ nasa_power      country x year (long -> wide)          │
+ │ reject_log      every ref/Bronze row not kept + reason │
  └────────────────────────────────────────────────────────┘
                          ▼
  ┌──────────────── GOLD (star schema) ────────────────────┐
  │ dim_country  dim_crop  dim_year  dim_climate_band      │  gold.load_gold
- │ fact_crop_year   country x crop x year, 1990-2013      │  LAG / moving-window
- │ vw_ml_dataset    flat view for EDA and mining          │  features, shock label
- │ features_shock   feature view read by the model        │
+ │ dim_weather_condition                                  │  LAG / moving-window
+ │ fact_crop_year   country x crop x year, 1990-2013      │  features, shock label,
+ │ vw_ml_dataset    flat view for EDA and mining          │  weather anomalies and
+ │ features_shock   feature view read by the model        │  condition
  └────────────────────────────────────────────────────────┘
           ▼                                    ▼
  ┌──── SEMANTIC ───────────────┐     notebooks/01-03 (EDA, OLAP, classification,
@@ -43,13 +48,19 @@ The same rules are implemented twice:
 
 | layer | SQL Server (reference) | pandas mirror |
 |---|---|---|
+| ref | `sql/00_reference.sql` | `pipeline.load_reference()` |
 | Bronze | `sql/01_bronze.sql` | `pipeline.load_bronze()` |
 | Silver | `sql/02_silver.sql` | `pipeline.build_silver()` |
 | Gold | `sql/03_gold.sql`, `sql/05_feature_views.sql` | `pipeline.build_gold()`, `pipeline.ml_dataset()` |
 
 `src.mining.data.compare_with_sql()` compares the two Gold outputs column by column.
 
-## Bronze
+## ref and Bronze
+
+**Bronze holds exactly the six source files**, one table each. The two files in `data/reference/` (the
+conformed country list and the 41 name aliases) are written by the team, so they are master data, not
+sources, and they live in their own schema `ref` (`sql/00_reference.sql`, `ref.load_reference`), loaded
+the same way.
 
 One table per file, with columns in the same order as the CSV header and every column `NVARCHAR`, so
 a malformed value can never stop the load. `bronze.load_bronze @data_path` truncates each table and
@@ -72,7 +83,9 @@ writes a row to `audit.load_log`.
 | `wb_rainfall` | build a complete country x year grid for 1985-2017; fill gaps with the country mean and set `is_imputed = 1` |
 | `wb_temperature` | average all city records of a country-year; keep the count in `n_records` |
 | `fao_pesticides` | keep `Use / Pesticides (total)`; drop negative values |
-| all | every Bronze row that fails a rule is written to `silver.reject_log` (source table, source key, column, raw value, reason) |
+| `wb_climate` | ISO3 matched to the conformed name through `silver.country`; codes outside the reference (aggregates, territories) rejected; values out of range rejected; one row per variable x year pivoted to one row per country-year (`temp_c`, `humidity_pct`, `precip_mm`) |
+| `nasa_power` | same matching and pivot (`temp_max_c`, `temp_min_c`, `wind_speed_ms`, `wind_speed_max_ms`, plus the capital and its coordinates); the fill value −999 and negative wind speeds rejected |
+| all | every ref or Bronze row that fails a rule is written to `silver.reject_log` (source table, source key, column, raw value or NULL if empty, reason) |
 
 Two successor-state aliases keep long series continuous: `Sudan (former)` → `Sudan` (the split is in
 2011/12) and `Ethiopia PDR` → `Ethiopia` (1992/93). The other historical entities (USSR, Yugoslav SFR,
@@ -83,8 +96,8 @@ climate source covers them.
 
 ### Grain and label
 
-`gold.fact_crop_year` has one row per **country x crop x year**, for 1990-2013, the years where all four
-sources overlap. A row is kept only when the label and all four sources are present.
+`gold.fact_crop_year` has one row per **country x crop x year**, for 1990-2013, the years where the four Kaggle
+sources overlap. A row is kept only when the label and the four original (Kaggle) sources are present; the two weather sources are joined with LEFT JOIN and cover every row.
 
 ```
 baseline_yield = AVG(yield) over the 5 previous calendar years   (at least 3 present)
@@ -99,14 +112,28 @@ year (gap years are NULL). `LAG` then always means "previous calendar year", and
 
 ### Features
 
-| column | definition | known before harvest? |
+| column | definition | when is it known? |
 |---|---|---|
-| `rain_dev_pct` | rainfall / country long-term mean - 1 (%) | yes (season observation) |
-| `temp_anomaly_c` | annual mean temperature - country 1961-1990 mean (WMO normal) | yes |
-| `pesticide_intensity` | log10(1 + tonnes of active ingredients) | yes (inputs applied in season) |
-| `pesticide_yoy_pct` | tonnes / last year's tonnes - 1 (%) | yes |
-| `prev_yield_dev_pct`, `prev_is_shock` | last year's deviation and label (`LAG`) | yes |
+| `rain_dev_pct` | rainfall / country long-term mean - 1 (%) | same calendar year (annual value) |
+| `temp_anomaly_c` | annual mean temperature - country 1961-1990 mean (WMO normal) | same calendar year (annual value) |
+| `pesticide_intensity` | log10(1 + tonnes of active ingredients) | same year (inputs applied in season) |
+| `pesticide_yoy_pct` | tonnes / last year's tonnes - 1 (%) | same year |
+| `prev_yield_dev_pct`, `prev_is_shock` | last year's deviation and label (`LAG`) | **yes**: last year, before the season |
+| `era5_temp_anomaly_c`, `humidity_anomaly_pp`, `precip_anomaly_pct` | ERA5 country averages vs the country's 1961-1990 mean | same calendar year (annual value) |
+| `era5_temp_z`, `precip_z` | (value − mean of the previous 30 years) / their standard deviation (`AVG`/`STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING`) | same calendar year; the normal itself is known before the season |
+| `temp_max_c`, `temp_min_c`, `wind_speed_ms`, `wind_speed_max_ms` | NASA POWER at the capital city | same calendar year (annual value) |
+| `weather_condition` (`dim_weather_condition`) | temperature state (Cool/Normal/Hot) x moisture state (Dry/Normal/Wet), \|z\| ≥ 1 | same calendar year |
 | `yoy_change_pct`, `yield_dev_pct` | current-year yield measures | **no**: label side only, never a feature |
+
+Only last year's outcome (`prev_*`) is known before the season. The climate, weather and input features
+are annual values of the harvest's own calendar year, which for some crops include months after the
+harvest; the models therefore detect a shock in the season it happens (before national yield statistics
+are published), they do not forecast it before planting. No feature uses the current year's yield.
+
+The two weather sources are attached with `LEFT JOIN`, so they never remove a crop-year (the grain and
+the label are exactly those of the original four sources); `fact_weather_complete` proves they cover
+every row. The z-scores use a moving 30-year normal so the warming trend does not turn every recent year
+into "Hot" and shift the label between the training and test years.
 
 ### Dimensions
 
@@ -115,6 +142,8 @@ year (gap years are NULL). `LAG` then always means "previous calendar year", and
 * `dim_year`: year, decade, five-year period
 * `dim_climate_band`: 4 temperature bands x 5 rainfall bands = 20 bands with inclusive/exclusive bounds,
   assigned from each country's normals
+* `dim_weather_condition`: 3 temperature states x 3 moisture states = 9 conditions (Hot & dry, Dry,
+  Normal, Wet, ...), assigned per country-year from the ERA5 z-scores
 
 Foreign keys are not declared, so every table can be truncated on reload. Integrity is checked in
 `src/quality/checks.sql` (duplicate grain, orphan keys, label consistency).
@@ -122,13 +151,14 @@ Foreign keys are not declared, so every table can be truncated on reload. Integr
 ### Parameters
 
 `gold.load_gold` accepts `@shock_threshold_pct` (default −15), `@min_baseline_years` (3), `@start_year`
-(1990) and `@end_year` (2013). The pandas constants are in `src/config.py`; change both
+(1990), `@end_year` (2013) and `@weather_z_threshold` (1.0). The pandas constants are in `src/config.py`; change both
 together.
 
 ## Semantic layer
 
-`semantic/metrics.yml` defines seven metrics (crop-years, shocks, shock rate, average yield deviation,
-shock persistence, average temperature anomaly, average pesticide intensity), each with a definition,
+`semantic/metrics.yml` defines nine metrics (crop-years, shocks, shock rate, average yield deviation,
+shock persistence, average temperature anomaly, average pesticide intensity, average precipitation
+anomaly, shock rate in dry years), each with a definition,
 owner, grain, SQL expression, dimensions, null policy and an **independent validation query**: a query
 that rebuilds the number from Silver by a different route (correlated subqueries instead of the Gold
 window functions, for example). `python -m src.semantic.sync_metrics` copies the file into
@@ -140,13 +170,15 @@ The metric views (`sql/04_semantic.sql`, one per business question) use these de
 |---|---|---|
 | `semantic.v_shock_rate_by_crop_region` | region x crop | RQ3: differences by crop and region |
 | `semantic.v_shock_rate_by_climate` | climate band x pesticide-use tercile | RQ2: climate and input recipes |
+| `semantic.v_shock_rate_by_weather` | weather condition x crop group | RQ2: hot, dry and wet years |
 | `semantic.v_shock_rate_by_year` | year | trend |
 | `semantic.v_shock_detection` | scoring run x model | RQ1: detection and false-alarm rates |
 
 ## ML outputs (SQL -> Python -> SQL)
 
 `python -m src.mining.score` reads `gold.features_shock`, trains the baseline ("last year's label") and
-the improved model (Bagging, the best by CV in notebook 02) with the evaluation protocol of
+the improved model (Bagging on feature set E, full + weather data: the best of 25 model x feature-set
+combinations by CV in notebook 02) with the evaluation protocol of
 `src.mining.helpers`, and appends to:
 
 * `ml.model_run`: one row per model and run (version, features, train and test years, threshold, CV and

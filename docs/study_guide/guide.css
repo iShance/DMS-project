@@ -1,0 +1,191 @@
+/* AgriPulse study guide: print stylesheet (A4). Build the PDFs with build_pdf.py. */
+
+@page {
+  size: A4;
+  margin: 17mm 16mm 18mm 16mm;
+  @bottom-center {
+    content: "AgriPulse study guide  \00B7  page " counter(page) " of " counter(pages);
+    font-family: "Segoe UI", Tahoma, sans-serif;
+    font-size: 8pt;
+    color: #8a8f98;
+  }
+}
+@page cover {
+  @bottom-center { content: none; }
+}
+html[lang="ar"] body { font-size: 10.6pt; line-height: 1.7; }
+
+:root {
+  --ink: #1f2328;
+  --muted: #5b6270;
+  --navy: #173f6b;
+  --blue: #2a78d6;
+  --blue-soft: #eef4fc;
+  --orange: #e5622a;
+  --orange-soft: #fdf1ea;
+  --green: #1b8a5a;
+  --green-soft: #ecf7f1;
+  --line: #d9dee6;
+  --zebra: #f6f8fb;
+}
+
+* { box-sizing: border-box; }
+body {
+  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+  font-size: 10pt;
+  line-height: 1.5;
+  color: var(--ink);
+  margin: 0;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ---------- cover ---------- */
+.cover { page: cover; padding-top: 22mm; }
+.eyebrow {
+  font-size: 8.5pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--blue);
+}
+.cover h1 { font-size: 34pt; line-height: 1.1; color: var(--navy); margin: 6px 0 10px; border: 0; padding: 0; }
+.cover .lead { font-size: 13pt; color: var(--muted); max-width: 150mm; margin: 0 0 6px; }
+.cover .title-note { font-size: 9pt; color: var(--muted); font-style: italic; margin-bottom: 14mm; }
+.toc { columns: 2; column-gap: 12mm; margin: 4px 0 8mm; padding: 0; list-style: none; counter-reset: toc; }
+.toc li {
+  counter-increment: toc; break-inside: avoid; padding: 5px 0; border-bottom: 1px dotted var(--line);
+  font-size: 10pt;
+}
+.toc li::before {
+  content: counter(toc); display: inline-block; width: 7mm; font-weight: 700; color: var(--blue);
+}
+html[dir="rtl"] .toc li::before { width: 7mm; }
+
+/* ---------- headings and parts ---------- */
+.part { break-before: page; }
+.part.flow { break-before: auto; margin-top: 8mm; }
+/* no trailing space after the last part, or the browser may print an empty page */
+.cols table { margin-bottom: 0; }
+body > section:last-child { margin-bottom: 0; padding-bottom: 0; break-after: avoid; }
+h2 {
+  font-size: 19pt; color: var(--navy); margin: 0 0 4px; line-height: 1.2;
+  display: flex; align-items: center; gap: 10px; break-after: avoid; break-inside: avoid;
+}
+h2 .num {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 9mm; height: 9mm; border-radius: 6px; background: var(--navy); color: #fff; font-size: 13pt;
+}
+.part-sub { color: var(--muted); margin: 0 0 12px; font-size: 9.5pt; break-after: avoid; }
+.part-sub code { font-size: 8.5pt; }
+h3 { font-size: 12pt; color: var(--navy); margin: 14px 0 6px; break-after: avoid; }
+p { margin: 0 0 8px; }
+ul, ol { margin: 0 0 8px; padding-inline-start: 18px; }
+li { margin: 2px 0; }
+
+/* ---------- inline code ---------- */
+code, .mono {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 8.8pt; background: #f1f3f6; border-radius: 3px; padding: 0 3px;
+  direction: ltr; unicode-bidi: isolate;
+}
+pre {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 8.4pt; line-height: 1.45; background: #f4f6f9; border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; white-space: pre-wrap;
+  direction: ltr; text-align: left; break-inside: avoid;
+}
+pre .c { color: #6b7380; }
+.ltr { direction: ltr; unicode-bidi: isolate; }
+
+/* ---------- boxes ---------- */
+.box {
+  border-radius: 8px; padding: 9px 12px; margin: 10px 0 12px; break-inside: avoid;
+  border-inline-start: 4px solid var(--blue); background: var(--blue-soft);
+}
+.box .label {
+  font-size: 7.8pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--blue); margin-bottom: 3px;
+}
+html[lang="ar"] .box .label { letter-spacing: 0; font-size: 9pt; }
+.box.say { border-color: var(--blue); }
+.box.warn { border-color: var(--orange); background: var(--orange-soft); }
+.box.warn .label { color: var(--orange); }
+.box.good { border-color: var(--green); background: var(--green-soft); }
+.box.good .label { color: var(--green); }
+.box p:last-child { margin-bottom: 0; }
+.say p { font-style: italic; }
+html[lang="ar"] .say p { font-style: normal; }
+
+/* ---------- stat tiles ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 10px 0 12px; break-inside: avoid; }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+.stat b { display: block; font-size: 15pt; color: var(--navy); line-height: 1.15; }
+.stat span { font-size: 8.3pt; color: var(--muted); line-height: 1.3; display: block; }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9pt; break-inside: auto; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th {
+  text-align: start; background: var(--navy); color: #fff; font-weight: 600; padding: 5px 7px;
+  font-size: 8.6pt;
+}
+td { padding: 4px 7px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) td { background: var(--zebra); }
+td.n, th.n { text-align: end; white-space: nowrap; }
+table.compact td { padding: 3px 6px; }
+table.keep { break-inside: avoid; }
+.hl td { background: var(--orange-soft) !important; font-weight: 600; }
+
+/* ---------- figures ---------- */
+figure { margin: 8px 0 12px; break-inside: avoid; text-align: center; }
+figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { font-size: 8.5pt; color: var(--muted); margin-top: 4px; font-style: italic; }
+html[lang="ar"] figcaption { font-style: normal; }
+
+/* ---------- pipeline diagram ---------- */
+.flow-diagram { display: flex; align-items: stretch; gap: 0; margin: 10px 0 6px; break-inside: avoid; }
+.flow-diagram .stage {
+  flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font-size: 8.3pt;
+  line-height: 1.4; background: #fff;
+}
+.flow-diagram .stage h4 { margin: 0 0 4px; font-size: 9.5pt; color: #fff; border-radius: 5px; padding: 2px 6px; }
+.stage.files h4 { background: #6b7380; }
+.stage.ref h4 { background: #8a6d3b; }
+.stage.bronze h4 { background: #a8682a; }
+.stage.silver h4 { background: #7d8894; }
+.stage.gold h4 { background: #c49a1a; }
+.stage.use h4 { background: var(--blue); }
+.flow-diagram .arrow {
+  display: flex; align-items: center; justify-content: center; width: 6mm; color: var(--muted); font-size: 13pt;
+}
+.flow-diagram .stage small { color: var(--muted); display: block; margin-top: 3px; }
+
+/* ---------- numbered steps ---------- */
+.steps { list-style: none; padding: 0; margin: 6px 0 10px; counter-reset: step; }
+.steps > li {
+  counter-increment: step; position: relative; padding-inline-start: 9mm; margin: 0 0 7px; break-inside: avoid;
+}
+.steps > li::before {
+  content: counter(step); position: absolute; inset-inline-start: 0; top: 0;
+  width: 6mm; height: 6mm; border-radius: 50%; background: var(--blue); color: #fff;
+  font-size: 8.5pt; font-weight: 700; display: flex; align-items: center; justify-content: center;
+}
+
+/* ---------- Q&A ---------- */
+.qa { break-inside: avoid; margin: 0 0 8px; }
+.qa .q { font-weight: 700; color: var(--navy); margin-bottom: 1px; }
+.qa .a { margin: 0; }
+.qa-group { font-size: 11pt; color: var(--blue); margin: 12px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 2px; break-after: avoid; }
+
+/* ---------- two columns ---------- */
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+.cols > div { min-width: 0; }
+
+/* ---------- folder tree ---------- */
+.tree { break-inside: avoid; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.2pt; line-height: 1.5; background: #f4f6f9;
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; direction: ltr; text-align: left; white-space: pre; }
+.tree .d { color: var(--muted); }
+
+.small { font-size: 8.5pt; color: var(--muted); }
+.tag { display: inline-block; font-size: 7.8pt; font-weight: 700; padding: 0 6px; border-radius: 10px;
+  background: var(--orange-soft); color: var(--orange); vertical-align: middle; }
+.new { background: var(--green-soft); color: var(--green); }
+.keep-together { break-inside: avoid; }

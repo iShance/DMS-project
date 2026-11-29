@@ -1,8 +1,8 @@
-"""Load the warehouse from Python: Bronze, then Silver, then Gold.
+"""Load the warehouse from Python: reference data, Bronze, Silver, then Gold.
 
-Runs the three load procedures created by sql/01_bronze.sql, 02_silver.sql and
-03_gold.sql (run those scripts, or sql/run_all.sql, first), then prints this
-run's rows from audit.load_log.
+Runs the four load procedures created by sql/00_reference.sql, 01_bronze.sql,
+02_silver.sql and 03_gold.sql (run those scripts, or sql/run_all.sql, first),
+then prints this run's rows from audit.load_log.
 
 BULK INSERT runs on the SQL Server machine, so --data-path must be the
 project's data folder as THAT machine sees it, and the SQL Server service
@@ -23,12 +23,13 @@ from src import config as cfg
 
 
 def load_warehouse(engine, data_path: str) -> pd.DataFrame:
-    """EXEC the three load procedures; return this run's audit rows."""
+    """EXEC the four load procedures; return this run's audit rows."""
     from sqlalchemy import text
 
     with engine.connect() as con:
         before = con.execute(text("SELECT ISNULL(MAX(load_id), 0) FROM audit.load_log")).scalar()
-    for statement, params in [("EXEC bronze.load_bronze @data_path = :p", {"p": data_path}),
+    for statement, params in [("EXEC ref.load_reference @data_path = :p", {"p": data_path}),
+                              ("EXEC bronze.load_bronze @data_path = :p", {"p": data_path}),
                               ("EXEC silver.load_silver", {}),
                               ("EXEC gold.load_gold", {})]:
         with engine.begin() as con:
@@ -39,7 +40,7 @@ def load_warehouse(engine, data_path: str) -> pd.DataFrame:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="EXEC bronze/silver/gold load procedures")
+    parser = argparse.ArgumentParser(description="EXEC the ref/bronze/silver/gold load procedures")
     parser.add_argument("--data-path", default=str(cfg.DATA_DIR),
                         help="data folder as seen by the SQL Server service (default: this project's data/)")
     args = parser.parse_args()

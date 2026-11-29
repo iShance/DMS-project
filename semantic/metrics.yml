@@ -143,3 +143,47 @@ metrics:
       SELECT AVG(LOG10(1 + p.pesticides_tonnes))
       FROM gold.vw_ml_dataset v
       JOIN silver.fao_pesticides p ON p.country_name = v.country_name AND p.year = v.year
+
+  - name: avg_precip_anomaly_pct
+    label: "Average precipitation anomaly (%)"
+    definition: >-
+      Mean difference between a country's annual precipitation (ERA5 country average, World Bank
+      Climate Change Knowledge Portal) and its 1961-1990 mean, in percent of that mean, over the
+      analysed crop-years.
+    owner: "AgriPulse project team"
+    grain: "one crop-year (gold.fact_crop_year)"
+    sql: "AVG(f.precip_anomaly_pct)"
+    dimensions: [crop_group, region, climate_band, weather_condition, year, decade]
+    null_policy: >-
+      Every Gold crop-year has ERA5 data (quality check fact_weather_complete); a country without
+      20 normal-period years would have no anomaly.
+    validation_query: |
+      SELECT AVG((w.precip_mm / n.normal_mm - 1) * 100)
+      FROM gold.vw_ml_dataset v
+      JOIN silver.wb_climate w ON w.country_name = v.country_name AND w.year = v.year
+      JOIN (SELECT country_name, AVG(precip_mm) AS normal_mm
+            FROM silver.wb_climate
+            WHERE year BETWEEN 1961 AND 1990
+            GROUP BY country_name) n ON n.country_name = v.country_name
+
+  - name: dry_year_shock_rate_pct
+    label: "Shock rate in dry years (%)"
+    definition: >-
+      Share of crop-years that are yield shocks among dry years: years whose ERA5 precipitation is
+      at least one standard deviation below the mean of the country's previous 30 years.
+    owner: "AgriPulse project team"
+    grain: "one crop-year (gold.fact_crop_year)"
+    sql: >-
+      100.0 * SUM(CASE WHEN f.precip_z <= -1 THEN CAST(f.is_shock AS INT) ELSE 0 END)
+      / NULLIF(SUM(CASE WHEN f.precip_z <= -1 THEN 1 ELSE 0 END), 0)
+    dimensions: [crop_group, region, climate_band, year, decade]
+    null_policy: "precip_z is filled for every Gold crop-year (ERA5 starts in 1950, 30 years before 1990 is 1960)."
+    validation_query: |
+      SELECT 100.0 * AVG(CAST(v.is_shock AS FLOAT))
+      FROM gold.vw_ml_dataset v
+      JOIN silver.wb_climate w ON w.country_name = v.country_name AND w.year = v.year
+      CROSS APPLY (SELECT AVG(p.precip_mm) AS mean_mm, STDEV(p.precip_mm) AS sd_mm
+                   FROM silver.wb_climate p
+                   WHERE p.country_name = v.country_name
+                     AND p.year BETWEEN v.year - 30 AND v.year - 1) h
+      WHERE (w.precip_mm - h.mean_mm) / h.sd_mm <= -1

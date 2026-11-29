@@ -3,8 +3,9 @@
 AgriPulse - 06_analytics.sql
 =============================================================================
 Business queries (OLAP) on the Gold star schema: roll-up, cube, pivot, slice,
-dice and drill-down of the shock rate by crop, region, decade and climate
-band. Each query starts with its question and the grain of its result.
+dice and drill-down of the shock rate by crop, region, decade, climate band
+and weather condition. Each query starts with its question and the grain of
+its result.
 =============================================================================
 */
 
@@ -143,4 +144,58 @@ FROM gold.fact_crop_year f
 JOIN gold.dim_year y ON y.year_key = f.year_key
 GROUP BY y.year
 ORDER BY y.year;
+
+-- ---------------------------------------------------------------------------
+-- Q9. Slice: weather condition of the year vs. shock rate
+--     Question: do hot, dry or wet years have more shocks?
+--     Grain: one row per weather condition (ERA5 temperature and precipitation
+--     vs the country's previous 30 years).
+-- ---------------------------------------------------------------------------
+SELECT
+    w.weather_condition,
+    COUNT(*)                                                   AS crop_years,
+    CAST(100.0 * AVG(CAST(f.is_shock AS FLOAT)) AS DECIMAL(5,1)) AS shock_rate_pct,
+    CAST(AVG(f.precip_anomaly_pct) AS DECIMAL(6,1))            AS avg_precip_anomaly_pct,
+    CAST(AVG(f.humidity_anomaly_pp) AS DECIMAL(5,2))           AS avg_humidity_anomaly_pp,
+    CAST(AVG(f.temp_max_c) AS DECIMAL(5,1))                    AS avg_temp_max_c
+FROM gold.fact_crop_year f
+JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
+GROUP BY w.weather_condition, w.weather_condition_key
+ORDER BY shock_rate_pct DESC;
+
+-- ---------------------------------------------------------------------------
+-- Q10. Pivot: shock rate (%) per moisture state (columns) and crop group
+--      Question: which crops suffer most in dry years?
+--      Grain: one row per crop group.
+-- ---------------------------------------------------------------------------
+SELECT crop_group,
+       CAST([Dry] AS DECIMAL(5,1))    AS dry_pct,
+       CAST([Normal] AS DECIMAL(5,1)) AS normal_pct,
+       CAST([Wet] AS DECIMAL(5,1))    AS wet_pct
+FROM (
+    SELECT cr.crop_group, w.moisture_state, 100.0 * CAST(f.is_shock AS FLOAT) AS shock
+    FROM gold.fact_crop_year f
+    JOIN gold.dim_crop cr             ON cr.crop_key = f.crop_key
+    JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
+) src
+PIVOT (AVG(shock) FOR moisture_state IN ([Dry], [Normal], [Wet])) p
+ORDER BY crop_group;
+
+-- ---------------------------------------------------------------------------
+-- Q11. Dice: dry years for cereals in Sub-Saharan Africa, compared with the
+--      other cereal-years there
+--      Question: does a dry year raise the shock rate of Sub-Saharan cereals?
+--      Grain: one row per moisture group (dry / not dry).
+-- ---------------------------------------------------------------------------
+SELECT
+    CASE WHEN f.precip_z <= -1 THEN 'dry year (z <= -1)' ELSE 'other years' END AS moisture,
+    COUNT(*)                                                   AS crop_years,
+    CAST(100.0 * AVG(CAST(f.is_shock AS FLOAT)) AS DECIMAL(5,1)) AS shock_rate_pct,
+    CAST(AVG(f.precip_anomaly_pct) AS DECIMAL(6,1))            AS avg_precip_anomaly_pct
+FROM gold.fact_crop_year f
+JOIN gold.dim_country c ON c.country_key = f.country_key
+JOIN gold.dim_crop cr   ON cr.crop_key = f.crop_key
+WHERE c.region = 'Sub-Saharan Africa'
+  AND cr.crop_group = 'Cereals'
+GROUP BY CASE WHEN f.precip_z <= -1 THEN 'dry year (z <= -1)' ELSE 'other years' END;
 GO

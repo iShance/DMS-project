@@ -4,9 +4,10 @@ Runs automatically when the codespace starts (.devcontainer/devcontainer.json).
 SQL Server on Linux has no BULK INSERT CODEPAGE option, so this script
   1. converts the CSV files to UTF-16, which BULK INSERT reads natively,
      into .codespace/data (git-ignored; the SQL Server container sees it too)
-  2. runs sql/00-07 in order; for 01_bronze.sql it swaps the CODEPAGE option
-     for DATAFILETYPE = 'widechar' in memory (the files in sql/ are not changed)
-  3. loads Bronze, Silver and Gold and runs the 13 data-quality checks
+  2. runs sql/00-07 in order; for 00_reference.sql and 01_bronze.sql it swaps
+     the CODEPAGE option for DATAFILETYPE = 'widechar' in memory (the files in
+     sql/ are not changed)
+  3. loads ref, Bronze, Silver and Gold and runs the data-quality checks
 
 Run it again at any time to rebuild the database:
     python setup/build_on_linux.py
@@ -32,7 +33,7 @@ LOCAL_DATA = ROOT / ".codespace" / "data"
 SERVER_DATA = os.environ.get("AGRIPULSE_SERVER_DATA", "/agripulse/.codespace/data")
 STATUS_FILE = ROOT / ".codespace" / "STATUS.txt"
 
-SCRIPTS = ["00_init.sql", "01_bronze.sql", "02_silver.sql", "03_gold.sql",
+SCRIPTS = ["00_init.sql", "00_reference.sql", "01_bronze.sql", "02_silver.sql", "03_gold.sql",
            "04_semantic.sql", "05_feature_views.sql", "07_ml_outputs.sql"]
 GO = re.compile(r"(?im)^[ \t]*GO[ \t]*;?[ \t]*\r?$")
 
@@ -76,14 +77,14 @@ def linux_bronze(sql: str) -> str:
     codepage = "CODEPAGE        = ''65001'',"
     rowterm = "ROWTERMINATOR   = ''0x0a'',"
     if codepage not in sql or rowterm not in sql:
-        sys.exit("01_bronze.sql changed: update linux_bronze() in setup/build_on_linux.py")
+        sys.exit("BULK INSERT options changed: update linux_bronze() in setup/build_on_linux.py")
     return (sql.replace(codepage, "DATAFILETYPE    = ''widechar'',")
                .replace(rowterm, "ROWTERMINATOR   = ''\\n'',"))
 
 
 def run_script(name: str) -> None:
     sql = (ROOT / "sql" / name).read_text(encoding="utf-8")
-    if name == "01_bronze.sql":
+    if name in ("00_reference.sql", "01_bronze.sql"):  # the two scripts with BULK INSERT
         sql = linux_bronze(sql)
     con = connect()
     try:
@@ -130,13 +131,14 @@ def main() -> int:
     con = connect("AgriPulse")
     try:
         cur = con.cursor()
+        cur.execute("EXEC ref.load_reference @data_path = %s", (SERVER_DATA,))
         cur.execute("EXEC bronze.load_bronze @data_path = %s", (SERVER_DATA,))
         cur.execute("EXEC silver.load_silver")
         cur.execute("EXEC gold.load_gold")
         cur.execute("""
             SELECT (SELECT COUNT(*) FROM bronze.fao_yield) + (SELECT COUNT(*) FROM bronze.wb_rainfall)
                  + (SELECT COUNT(*) FROM bronze.wb_temperature) + (SELECT COUNT(*) FROM bronze.fao_pesticides)
-                 + (SELECT COUNT(*) FROM bronze.ref_country) + (SELECT COUNT(*) FROM bronze.ref_country_alias),
+                 + (SELECT COUNT(*) FROM bronze.wb_climate) + (SELECT COUNT(*) FROM bronze.nasa_power),
                    (SELECT COUNT(*) FROM silver.reject_log),
                    (SELECT COUNT(*) FROM gold.fact_crop_year),
                    (SELECT SUM(CAST(is_shock AS INT)) FROM gold.fact_crop_year)""")

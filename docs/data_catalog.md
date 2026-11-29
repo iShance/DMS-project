@@ -14,6 +14,7 @@ The Gold layer exists in SQL Server (`gold.*`) and as CSV files in `data/exports
 | crop_key | INT | → dim_crop |
 | year_key | INT | → dim_year (= calendar year) |
 | climate_band_key | INT | → dim_climate_band (from the country's climate normals) |
+| weather_condition_key | INT | → dim_weather_condition (the year's ERA5 temperature and precipitation vs the previous 30 years) |
 | yield_hg_ha | FLOAT | yield, hectograms per hectare (10 hg/ha = 1 kg/ha) |
 | prev_yield_hg_ha | FLOAT | yield of the previous calendar year (NULL if that year is missing) |
 | yoy_change_pct | FLOAT | yield / previous yield - 1, in % |
@@ -23,7 +24,7 @@ The Gold layer exists in SQL Server (`gold.*`) and as CSV files in `data/exports
 | **is_shock** | TINYINT | **label**: 1 if yield_dev_pct ≤ −15 |
 | prev_yield_dev_pct | FLOAT | last year's yield_dev_pct |
 | prev_is_shock | TINYINT | last year's label |
-| rainfall_mm | FLOAT | annual rainfall (static long-term value in this source, see data_quality.md) |
+| rainfall_mm | FLOAT | annual rainfall (static long-term value in this source, see data_quality.md; used as the aridity level) |
 | rain_dev_pct | FLOAT | rainfall / country long-term mean - 1, in % |
 | rain_is_imputed | TINYINT | 1 if the rainfall value was filled with the country mean |
 | avg_temp_c | FLOAT | annual mean temperature (°C), mean of the source records |
@@ -31,6 +32,21 @@ The Gold layer exists in SQL Server (`gold.*`) and as CSV files in `data/exports
 | pesticides_tonnes | FLOAT | pesticide use, tonnes of active ingredients (country total) |
 | pesticide_intensity | FLOAT | log10(1 + pesticides_tonnes) |
 | pesticide_yoy_pct | FLOAT | pesticide use / last year's use - 1, in % |
+| era5_temp_c | FLOAT | mean annual temperature, ERA5 country average (°C) |
+| era5_temp_anomaly_c | FLOAT | era5_temp_c minus the country's 1961-1990 mean (°C) |
+| era5_temp_z | FLOAT | (era5_temp_c - mean of the previous 30 years) / their standard deviation |
+| humidity_pct | FLOAT | mean relative humidity, ERA5 country average (%) |
+| humidity_anomaly_pp | FLOAT | humidity minus the 1961-1990 mean (percentage points) |
+| precip_mm | FLOAT | annual precipitation, ERA5 country average (mm); changes every year, unlike rainfall_mm |
+| precip_anomaly_pct | FLOAT | precip_mm / the 1961-1990 mean - 1, in % |
+| precip_z | FLOAT | (precip_mm - mean of the previous 30 years) / their standard deviation |
+| temp_max_c | FLOAT | highest temperature of the year at the capital city (NASA POWER, °C) |
+| temp_min_c | FLOAT | lowest temperature of the year at the capital city (NASA POWER, °C) |
+| wind_speed_ms | FLOAT | mean wind speed at 2 m at the capital city (NASA POWER, m/s) |
+| wind_speed_max_ms | FLOAT | highest wind speed of the year at 2 m at the capital city (NASA POWER, m/s) |
+
+The two weather sources are attached with LEFT JOIN, so they never remove a crop-year; the quality check
+`fact_weather_complete` proves that every row has them.
 
 ## gold.dim_country
 
@@ -73,18 +89,35 @@ inclusive and the upper bound exclusive.
 | Hot | ≥ 25 | | Humid | 1,000-2,000 |
 | | | | Very humid | ≥ 2,000 |
 
+## gold.dim_weather_condition
+
+The weather condition of a country-year is derived, because neither weather source reports one: the
+year's ERA5 temperature and precipitation are compared with the country's previous 30 years (a moving
+normal, so the warming trend does not turn every recent year into "Hot"), in standard deviations (z).
+
+| temp_state \ moisture_state | Dry (precip z ≤ −1) | Normal | Wet (precip z ≥ +1) |
+|---|---|---|---|
+| **Cool** (temp z ≤ −1) | Cool & dry | Cool | Cool & wet |
+| **Normal** | Dry | Normal | Wet |
+| **Hot** (temp z ≥ +1) | Hot & dry | Hot | Hot & wet |
+
+Columns: weather_condition_key, weather_condition, temp_state, moisture_state, description (the rule).
+
 ## gold.vw_ml_dataset / data/exports/ml_dataset.csv
 
 All fact measures plus the descriptive attributes `country_name, iso3, region, crop_name, crop_group,
-year, decade, climate_band, temp_band, rain_band`. 16,339 rows, 10.2 % shocks.
+year, decade, climate_band, temp_band, rain_band, weather_condition, temp_state, moisture_state`.
+16,339 rows, 10.2 % shocks.
 
 ## gold.features_shock: one row per country x crop x year
 
 The documented feature view the classifier reads (`python -m src.mining.score`): the keys
 `country_key, crop_key, year_key`, the descriptive `country_name, crop_name, region, year`, the
 features `rain_dev_pct, temp_anomaly_c, pesticide_intensity, rainfall_mm, prev_yield_dev_pct,
-prev_is_shock`, and the label `is_shock`. Feature sets A, B and C in `src/mining/helpers.py` are
-subsets of these columns.
+prev_is_shock`, the weather features `era5_temp_anomaly_c, era5_temp_z, humidity_anomaly_pp,
+precip_anomaly_pct, precip_z, temp_max_c, temp_min_c, wind_speed_ms, wind_speed_max_ms,
+weather_condition`, and the label `is_shock`. Feature sets A-E in `src/mining/helpers.py` are subsets of
+these columns; the production model uses E (all of them).
 
 ## Semantic metric views
 
@@ -92,6 +125,7 @@ subsets of these columns.
 |---|---|---|
 | `semantic.v_shock_rate_by_crop_region` | region x crop | region, crop_group, crop_name, crop_years, shocks, shock_rate_pct, avg_yield_dev_pct |
 | `semantic.v_shock_rate_by_climate` | climate band x pesticide use | climate_band, temp_band, rain_band, pesticide_use (low/medium/high tercile), countries, crop_years, shocks, shock_rate_pct, avg_temp_anomaly_c, avg_pesticide_intensity |
+| `semantic.v_shock_rate_by_weather` | weather condition x crop group | weather_condition, temp_state, moisture_state, crop_group, crop_years, shocks, shock_rate_pct, avg_precip_anomaly_pct, avg_temp_anomaly_c, avg_humidity_anomaly_pp |
 | `semantic.v_shock_rate_by_year` | year | year, decade, crop_years, shocks, shock_rate_pct, avg_temp_anomaly_c, hot_year_share_pct |
 | `semantic.v_shock_detection` | run x model | model, role, threshold, scored_crop_years, actual_shocks, predicted_shocks, true_alarms, false_alarms, detection_rate_pct, precision_pct, false_alarm_rate_pct, test_roc_auc, test_pr_auc, is_latest_run |
 
@@ -114,7 +148,7 @@ precision, recall and F1.
 
 ## silver.reject_log and audit.load_log
 
-`silver.reject_log` has one row per Bronze row that did not reach Silver: source_table, business_key
-(the source's own key), column_name, raw_value and reason. `audit.load_log` has one row per table per
+`silver.reject_log` has one row per ref or Bronze row that did not reach Silver: source_table,
+business_key (the source's own key), column_name, raw_value (NULL when the cell was empty) and reason. `audit.load_log` has one row per table per
 load: batch_id, procedure_name, source_name, target_table, start and end time, rows_loaded,
 rows_rejected, status and message.

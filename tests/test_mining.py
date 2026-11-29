@@ -46,7 +46,7 @@ def test_transactions_have_one_item_per_attribute(ml):
     items = mn.transactions(ml)
     assert len(items) == len(ml)
     groups = ["temp=", "rain=", "climate=", "pesticide=", "pesticide_change=", "last_year=",
-              "crop_group=", "region="]
+              "crop_group=", "region=", "weather="]
     for g in groups:
         cols = [c for c in items.columns if c.startswith(g)]
         assert (items[cols].sum(axis=1) == 1).all(), g
@@ -55,10 +55,13 @@ def test_transactions_have_one_item_per_attribute(ml):
 
 @pytest.mark.slow
 def test_scoring_reproduces_the_reported_model_and_is_complete():
-    """src.mining.score on the Gold CSVs: same Bagging metrics as notebook 02, one prediction per test row."""
+    """src.mining.score on the Gold CSVs: same metrics as notebook 02, one prediction per test row."""
     runs, preds = score.score(score.load_features_csv())
     report = pd.read_csv(cfg.PROJECT_ROOT / "reports" / "tables" / "classification_results.csv")
-    row = report[(report.model == "Bagging") & report.feature_set.str.startswith("C.")].iloc[0]
+    # the production model is the best model and feature set by CV ROC-AUC in notebook 02
+    best = report.loc[report["CV ROC-AUC"].idxmax()]
+    assert (best.model, best.feature_set) == (score.IMPROVED_MODEL, score.FEATURE_SET)
+    row = report[(report.model == score.IMPROVED_MODEL) & (report.feature_set == score.FEATURE_SET)].iloc[0]
     bagging = runs.set_index("model_name").loc[score.IMPROVED_MODEL]
     assert bagging.threshold == row["threshold"]
     assert bagging.test_roc_auc == pytest.approx(row["Test ROC-AUC"], abs=1e-12)

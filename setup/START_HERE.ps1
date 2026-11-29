@@ -9,10 +9,12 @@
       1. find SQL Server; install SQL Server 2022 Express if there is none (asks first)
       2. find SSMS; install it if it is missing (asks first)
       3. copy the data files to C:\AgriPulse\data (a folder SQL Server can read)
-      4. build and load the AgriPulse database: Bronze, Silver, Gold (+ semantic, ml)
-      5. run the 13 data-quality checks
+      4. build and load the AgriPulse database: ref, Bronze, Silver, Gold (+ semantic, ml)
+      5. run the data-quality checks (src\quality\checks.sql)
       6. optional: Python and the packages for the notebooks
-      7. open the SQL scripts in SSMS and the reports, ready for the presentation
+      7. with Python: validate the semantic metrics and write the model's predictions
+         (fills semantic.metric_catalog and the ml tables)
+      8. open the SQL scripts in SSMS and the reports, ready for the presentation
     It talks to SQL Server directly from PowerShell, so sqlcmd is not needed.
     Everything printed is also saved in setup_log.txt in the project folder.
 
@@ -60,7 +62,7 @@ if (-not $ServerDataPath) { $ServerDataPath = $DataTarget }
 $ChecksFile = Join-Path (Join-Path (Join-Path $ProjectRoot "src") "quality") "checks.sql"
 $LogFile = Join-Path $ProjectRoot "setup_log.txt"
 $IsWin = ($env:OS -eq "Windows_NT")
-$TotalSteps = 7
+$TotalSteps = 8
 $Summary = [ordered]@{}
 
 try { Start-Transcript -Path $LogFile -Force | Out-Null } catch { }
@@ -409,23 +411,23 @@ $Summary["Data folder"] = $DataTarget
 
 # ---------------------------------------------------------------------------
 Write-Step 4 "Build and load the AgriPulse database"
-$scripts = @("00_init.sql", "01_bronze.sql", "02_silver.sql", "03_gold.sql",
+$scripts = @("00_init.sql", "00_reference.sql", "01_bronze.sql", "02_silver.sql", "03_gold.sql",
              "04_semantic.sql", "05_feature_views.sql", "07_ml_outputs.sql")
 try {
     foreach ($s in $scripts) {
         Invoke-SqlScript (Join-Path $SqlDir $s)
         Write-Ok "ran sql\$s"
     }
-    Write-Info "Loading Bronze (the raw files)..."
+    Write-Info "Loading the reference data and Bronze (the six source files)..."
     $conn = Open-Connection "AgriPulse"
     try {
-        foreach ($proc in @("bronze.load_bronze", "silver.load_silver", "gold.load_gold")) {
+        foreach ($proc in @("ref.load_reference", "bronze.load_bronze", "silver.load_silver", "gold.load_gold")) {
             if ($proc -eq "silver.load_silver") { Write-Info "Loading Silver (cleaning)..." }
             if ($proc -eq "gold.load_gold") { Write-Info "Loading Gold (star schema)..." }
             $cmd = $conn.CreateCommand()
             $cmd.CommandTimeout = 900
-            if ($proc -eq "bronze.load_bronze") {
-                $cmd.CommandText = "EXEC bronze.load_bronze @data_path = @p"
+            if ($proc -in @("ref.load_reference", "bronze.load_bronze")) {
+                $cmd.CommandText = "EXEC $proc @data_path = @p"
                 [void]$cmd.Parameters.AddWithValue("@p", $ServerDataPath)
             } else {
                 $cmd.CommandText = "EXEC $proc"
@@ -443,11 +445,15 @@ try {
     Stop-Setup "Building the database failed." $hints
 }
 $counts = Invoke-SqlQuery @"
-SELECT 'Bronze' AS layer, (SELECT COUNT(*) FROM bronze.fao_yield) + (SELECT COUNT(*) FROM bronze.wb_rainfall)
+SELECT 'ref' AS layer, (SELECT COUNT(*) FROM ref.country) + (SELECT COUNT(*) FROM ref.country_alias) AS row_count,
+     '2 reference tables (written by the team)' AS note
+UNION ALL SELECT 'Bronze', (SELECT COUNT(*) FROM bronze.fao_yield) + (SELECT COUNT(*) FROM bronze.wb_rainfall)
      + (SELECT COUNT(*) FROM bronze.wb_temperature) + (SELECT COUNT(*) FROM bronze.fao_pesticides)
-     + (SELECT COUNT(*) FROM bronze.ref_country) + (SELECT COUNT(*) FROM bronze.ref_country_alias) AS row_count, '6 tables' AS note
+     + (SELECT COUNT(*) FROM bronze.wb_climate) + (SELECT COUNT(*) FROM bronze.nasa_power),
+     '6 tables, one per source'
 UNION ALL SELECT 'Silver', (SELECT COUNT(*) FROM silver.fao_yield) + (SELECT COUNT(*) FROM silver.wb_rainfall)
      + (SELECT COUNT(*) FROM silver.wb_temperature) + (SELECT COUNT(*) FROM silver.fao_pesticides)
+     + (SELECT COUNT(*) FROM silver.wb_climate) + (SELECT COUNT(*) FROM silver.nasa_power)
      + (SELECT COUNT(*) FROM silver.country) + (SELECT COUNT(*) FROM silver.country_alias),
      CONCAT((SELECT COUNT(*) FROM silver.reject_log), ' rows in silver.reject_log')
 UNION ALL SELECT 'Gold', (SELECT COUNT(*) FROM gold.fact_crop_year),
@@ -478,6 +484,7 @@ if ($SkipPython) {
     $Summary["Python"] = "skipped"
 } else {
     $python = Find-Python
+    $script:PythonExe = ""
     if (-not $python) {
         Write-Note "Python 3 was not found."
         if (Confirm-Step "Install Python 3.12 now? Only needed to run the notebooks." $false) {
@@ -488,7 +495,12 @@ if ($SkipPython) {
     }
     if ($python) {
         Write-Ok "Python found: $(& $python --version)"
-        if (Confirm-Step "Install the Python packages from requirements.txt (a few minutes)?" $false) {
+        $script:PythonExe = $python
+        & $python -c "import pandas, sklearn, sqlalchemy, pyodbc, yaml, mlxtend" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Ok "The Python packages are already installed."
+            $Summary["Python"] = "ready"
+        } elseif (Confirm-Step "Install the Python packages from requirements.txt (a few minutes)?" $false) {
             & $python -m pip install --disable-pip-version-check -r (Join-Path $ProjectRoot "requirements.txt")
             if ($LASTEXITCODE -eq 0) { Write-Ok "Python packages installed."; $Summary["Python"] = "ready" }
             else { Write-Note "pip reported a problem (see above)."; $Summary["Python"] = "pip problem" }
@@ -499,7 +511,51 @@ if ($SkipPython) {
 }
 
 # ---------------------------------------------------------------------------
-Write-Step 7 "Open everything for the presentation"
+Write-Step 7 "Semantic metrics and model predictions (needs Python)"
+$odbc = ""
+if ($IsWin) {
+    foreach ($driver in @("ODBC Driver 18 for SQL Server", "ODBC Driver 17 for SQL Server")) {
+        if (Get-OdbcDriver -Name $driver -ErrorAction SilentlyContinue) { $odbc = $driver; break }
+    }
+}
+if ($Summary["Python"] -ne "ready") {
+    Write-Info "Skipped: Python and its packages are not ready."
+    Write-Info "The warehouse is complete without it; only semantic.metric_catalog and the ml tables stay empty."
+    $Summary["Metrics and predictions"] = "skipped (Python not ready)"
+} elseif (-not $odbc) {
+    Write-Note "The Microsoft ODBC Driver 18 for SQL Server is not installed, so Python cannot connect."
+    Write-Info "Install it from https://aka.ms/odbc18 and run START_HERE.bat again."
+    $Summary["Metrics and predictions"] = "skipped (no ODBC driver)"
+} else {
+    $auth = "Trusted_Connection=yes"
+    if ($SqlUser) { $auth = "UID=$SqlUser;PWD=$($script:SqlPasswordPlain)" }
+    $env:AGRIPULSE_SQL_CONN = "Driver={$odbc};Server=$($script:ServerName);Database=AgriPulse;$auth;TrustServerCertificate=yes;"
+    $envFile = Join-Path $ProjectRoot ".env"
+    if (-not $SqlUser -and -not (Test-Path $envFile)) {
+        # lets the notebooks and pytest find the same database later (no password is stored)
+        Set-Content -Path $envFile -Encoding ASCII -Value @(
+            "# Written by START_HERE.bat: the SQL Server the warehouse was built on.",
+            "AGRIPULSE_SQL_CONN=$($env:AGRIPULSE_SQL_CONN)")
+        Write-Ok "Saved the connection in .env for the notebooks and tests."
+    }
+    Push-Location $ProjectRoot
+    try {
+        & $script:PythonExe -m src.semantic.sync_metrics
+        $metricsOk = ($LASTEXITCODE -eq 0)
+        if ($metricsOk) { Write-Ok "Semantic metrics loaded and validated (semantic.metric_catalog)." }
+        else { Write-Note "Some metrics did not validate (see above)." }
+        Write-Info "Training the shock model and writing its predictions (about 1 minute)..."
+        & $script:PythonExe -m src.mining.score
+        $scoreOk = ($LASTEXITCODE -eq 0)
+        if ($scoreOk) { Write-Ok "Model run and predictions written to ml.model_run and ml.shock_prediction." }
+        else { Write-Note "Scoring failed (see above)." }
+    } finally { Pop-Location }
+    if ($metricsOk -and $scoreOk) { $Summary["Metrics and predictions"] = "done" }
+    else { $Summary["Metrics and predictions"] = "PROBLEM (see above)" }
+}
+
+# ---------------------------------------------------------------------------
+Write-Step 8 "Open everything for the presentation"
 if ($NoOpen -or -not $IsWin) {
     Write-Info "Skipped."
     $Summary["Opened"] = "nothing"

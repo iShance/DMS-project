@@ -1,0 +1,10 @@
+weather_condition_key,weather_condition,temp_state,moisture_state,description
+1,Cool & dry,Cool,Dry,temperature z <= -1 vs the previous 30 years; precipitation z <= -1 vs the previous 30 years
+2,Cool,Cool,Normal,temperature z <= -1 vs the previous 30 years; -1 < precipitation z < +1
+3,Cool & wet,Cool,Wet,temperature z <= -1 vs the previous 30 years; precipitation z >= +1 vs the previous 30 years
+4,Dry,Normal,Dry,-1 < temperature z < +1; precipitation z <= -1 vs the previous 30 years
+5,Normal,Normal,Normal,-1 < temperature z < +1; -1 < precipitation z < +1
+6,Wet,Normal,Wet,-1 < temperature z < +1; precipitation z >= +1 vs the previous 30 years
+7,Hot & dry,Hot,Dry,temperature z >= +1 vs the previous 30 years; precipitation z <= -1 vs the previous 30 years
+8,Hot,Hot,Normal,temperature z >= +1 vs the previous 30 years; -1 < precipitation z < +1
+9,Hot & wet,Hot,Wet,temperature z >= +1 vs the previous 30 years; precipitation z >= +1 vs the previous 30 years

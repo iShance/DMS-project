@@ -8,18 +8,20 @@ Shocks*
 Food-security planners (national agriculture ministries, early-warning systems such as FEWS NET or
 FAO GIEWS, humanitarian agencies) usually see a harvest collapse only after it happens. AgriPulse asks
 whether a **yield shock**, a sharp drop in a country's crop yield against its own recent baseline, can
-be flagged in advance from rainfall deviation, temperature anomaly and pesticide intensity, and which
-combinations of climate stress go with shocks. It supports two decisions: where to look first (which
+be flagged in advance from the season's weather (rainfall and precipitation, temperature, humidity, wind
+speed, weather condition) and pesticide intensity, and which combinations of climate stress go with
+shocks. It supports two decisions: where to look first (which
 crops and regions are most shock-prone) and whether a given country-crop deserves an early alert this
 year.
 
 ## Business questions
 
 1. **RQ1.** Can a yield shock be detected in advance from rainfall deviation, temperature anomaly and
-   pesticide intensity? How much do crop, region and last year's outcome add?
+   pesticide intensity? How much do the weather data (humidity, precipitation, temperature extremes, wind),
+   crop, region and last year's outcome add?
    (notebook 02, `ml.*`, `semantic.v_shock_detection`)
 2. **RQ2.** Which combinations of climate stress and input use produce shocks?
-   (notebook 03, `semantic.v_shock_rate_by_climate`)
+   (notebook 03, `semantic.v_shock_rate_by_climate`, `semantic.v_shock_rate_by_weather`)
 3. **RQ3.** Do the patterns differ by crop and by region?
    (notebooks 01 and 03, `semantic.v_shock_rate_by_crop_region`)
 4. **Trend.** Are shocks becoming more or less frequent as temperatures rise?
@@ -39,27 +41,34 @@ sensitive fields. Summary:
 | World Bank rainfall | country x year, 1985-2017 | 6,727 |
 | temperature | city/station record x year | 71,311 |
 | FAO pesticide use | country x year, 1990-2016 | 4,349 |
-| country reference + aliases (project seed tables) | country / source spelling | 210 + 41 |
+| World Bank CCKP climate (ERA5 country averages: temperature, humidity, precipitation) | country x variable x year, 1950-2022 | 53,874 |
+| NASA POWER weather at the capital (max/min temperature, wind speed) | country x parameter x year, 1981-2016 | 27,504 |
+| country reference + aliases (master data written by the team, schema `ref`, not sources) | country / source spelling | 210 + 41 |
 
-No source contains personal data. All four sources are static snapshots.
+No source contains personal data. All six sources are static snapshots; the two weather files are
+downloaded by `python -m src.ingest.fetch_weather` (2026-11-29).
 
 ## Target entities
 
 Country (with ISO3 code, World Bank region and climate normals), crop (with crop group), year, climate
-band, and the crop-year: one country x crop x year with its yield, baseline, shock label and climate
-and input features.
+band, weather condition, and the crop-year: one country x crop x year with its yield, baseline, shock
+label, weather and input features.
 
 ## Layers
 
-- **Bronze** (`sql/01_bronze.sql`): exact copy of each CSV, every column NVARCHAR, plus provenance
-  (`source_file`, `ingested_at`). No cleaning.
+- **ref** (`sql/00_reference.sql`): the two master-data files written by the team (country list, name
+  aliases), NVARCHAR plus provenance. They are not sources, so they are kept out of Bronze.
+- **Bronze** (`sql/01_bronze.sql`): exact copy of each of the **six source files** (six tables), every
+  column NVARCHAR, plus provenance (`source_file`, `ingested_at`). No cleaning.
 - **Silver** (`sql/02_silver.sql`): typed, trimmed, country names conformed, de-duplicated; rainfall grid
-  completed. Every row not kept is written to `silver.reject_log` with its reason.
+  completed; the two weather sources matched on ISO3 and pivoted long -> wide. Every row not kept is
+  written to `silver.reject_log` with its reason.
 - **Gold** (`sql/03_gold.sql`, `sql/05_feature_views.sql`): star schema. **Grain of `gold.fact_crop_year`: one row per country x crop
-  x year, 1990-2013**, kept only when the shock label and all four sources exist. Dimensions
-  `dim_country`, `dim_crop`, `dim_year`, `dim_climate_band`. Feature view `gold.features_shock`, flat
-  view `gold.vw_ml_dataset`.
-- **Semantic** (`sql/04_semantic.sql`, `semantic/metrics.yml`): seven metrics, each with name, label, definition,
+  x year, 1990-2013**, kept only when the shock label and the four original sources exist; the weather
+  sources are attached by LEFT JOIN and cover every row. Dimensions `dim_country`, `dim_crop`,
+  `dim_year`, `dim_climate_band`, `dim_weather_condition`. Feature view `gold.features_shock`, flat view
+  `gold.vw_ml_dataset`.
+- **Semantic** (`sql/04_semantic.sql`, `semantic/metrics.yml`): nine metrics, each with name, label, definition,
   owner, grain, SQL expression, dimensions, null policy and an independent validation query;
   `python -m src.semantic.sync_metrics` loads them into `semantic.metric_catalog` and validates them.
 - **ML** (`sql/07_ml_outputs.sql`, `src/mining/score.py`): model runs and predictions written back to SQL.
@@ -76,10 +85,14 @@ that both give identical results.
 | key reconciliation across sources | 41 country-name aliases map every source spelling to one conformed name | `country_aliases.csv`, `silver.country_alias` |
 | double counting | FAO "China" aggregate (area 351) rejected | `silver.load_silver` |
 | type and category normalisation | TRY_CAST of text, crop groups, climate bands | Silver, Gold |
-| time alignment | analysis window 1990-2013 where all four sources overlap; yield history from 1961 for the baseline; series densified to calendar years before LAG / moving windows | `gold.load_gold` |
+| time alignment | analysis window 1990-2013 where the four Kaggle sources overlap (the weather sources cover it fully); yield history from 1961 for the baseline; series densified to calendar years before LAG / moving windows | `gold.load_gold` |
 | duplicates | one row per country x crop x year (lowest FAO area code wins); city temperature records averaged | Silver |
 | missing values | rainfall gaps imputed with the country mean and flagged; zero yields treated as missing; rejected rows logged | Silver, `docs/data_quality.md` |
-| provenance | `source_file`, `ingested_at` in Bronze; `audit.load_log` per load | Bronze, audit |
+| provenance | `source_file`, `ingested_at` in ref and Bronze; `audit.load_log` per load | ref, Bronze, audit |
+| keys from a different system | the weather sources use ISO3 codes, matched through the country reference; 42 aggregate or territory codes rejected | `silver.load_silver` |
+| long vs wide layout | the weather files have one row per country x variable x year; pivoted to one row per country-year with conditional aggregation | `silver.load_silver` |
+| spatial support | ERA5 values are country averages, NASA values are at the capital city; documented per column | `docs/data_quality.md` §9 |
+| trend drift | weather condition against a moving 30-year normal, not a fixed one | `gold.load_gold` |
 
 ## SQL checklist
 
@@ -87,9 +100,9 @@ that both give identical results.
 |---|---|
 | joins across sources | `gold.load_gold` step 4 (yield + rainfall + temperature + pesticides) |
 | CTEs | `silver.load_silver`, `gold.load_gold`, `semantic.v_shock_rate_by_climate` |
-| window functions | LAG and `AVG ... ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING` in `gold.load_gold`; ROW_NUMBER de-duplication in Silver |
-| conditional aggregation | `src/quality/profiling.sql`, `semantic.v_shock_detection`, `sql/06_analytics.sql` |
-| data-quality queries | `src/quality/checks.sql` (13 zero-row checks) |
+| window functions | LAG and `AVG ... ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING` in `gold.load_gold`; `AVG`/`STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING` for the weather z-scores; ROW_NUMBER de-duplication in Silver |
+| conditional aggregation | the long -> wide pivot of the weather sources in Silver, `src/quality/profiling.sql`, `semantic.v_shock_detection`, `sql/06_analytics.sql` |
+| data-quality queries | `src/quality/checks.sql` (19 zero-row checks, including one that fails on an empty warehouse) |
 | temporal analysis | baseline windows, `semantic.v_shock_rate_by_year`, `sql/06_analytics.sql` Q3, Q8 |
 | dimensional loading | `gold.load_gold` (surrogate keys by ROW_NUMBER) |
 | OLAP | `sql/06_analytics.sql`: ROLLUP, CUBE, PIVOT, slice, dice, drill-down |
@@ -101,8 +114,10 @@ that both give identical results.
 
 - Feature view: `gold.features_shock` (keys, features, label).
 - Baselines vs improved methods: the "last year's label" rule and linear regression vs Decision Tree,
-  Naive Bayes, k-NN, Bagging and AdaBoost, each on three feature sets (climate only, + context,
-  + history). Forward-chaining CV on 1990-2007, test 2008-2013, threshold chosen on CV only.
+  Naive Bayes, k-NN, Bagging and AdaBoost, each on five feature sets (A climate only, B + context,
+  C + history, D = A + weather data, E = C + weather data). Forward-chaining CV on 1990-2007, test
+  2008-2013, threshold chosen on CV only. The production model is the best of the 25 combinations by CV
+  (Bagging on E).
 - Outputs written to SQL: `ml.shock_prediction` (keys, `shock_probability`, `predicted_shock`,
   `model_name`, `model_version`, `run_id`, `generated_at`) and `ml.model_run` (one row per model with
   threshold and metrics).
@@ -114,14 +129,15 @@ that both give identical results.
 
 | type | tests |
 |---|---|
-| schema and type | Bronze keeps the CSV columns; data dictionary generated from the live schema |
+| schema and type | Bronze holds exactly the six sources and keeps the CSV columns; data dictionary generated from the live schema (`python -m src.quality.data_dictionary`) |
 | uniqueness | Silver natural keys, Gold fact grain |
 | referential integrity | fact keys exist in every dimension; yield countries in the reference |
-| accepted ranges | yields > 0, temperatures -30..45 °C, baseline 3-5 years, 0/1 flags |
+| accepted ranges | yields > 0, temperatures -30..45 °C, humidity 0-100 %, precipitation and wind ≥ 0, baseline 3-5 years, 0/1 flags |
+| completeness | every load-pipeline table is non-empty; the weather sources cover every Gold crop-year |
 | source-to-target reconciliation | Bronze rows = kept + rejected rows; SQL Gold = pandas Gold; SQL reject log = pandas reject log |
 | metric tests | every metric's validation query matches; metric views match pandas |
 | model-output completeness | one prediction per model and test crop-year, keys exist in Gold, reported metrics reproduced |
-| leakage | baselines use only the 5 previous years; CV folds never train on later years |
+| leakage | baselines use only the 5 previous years; the weather z-scores use only the 30 previous years; CV folds never train on later years |
 
 The SQL tests run when `AGRIPULSE_SQL_CONN` is set and are skipped otherwise.
 
@@ -136,6 +152,7 @@ The SQL tests run when `AGRIPULSE_SQL_CONN` is set and are skipped otherwise.
 | M5 mining | done: notebooks 02-03, `src.mining.score`, `ml.*` |
 | M6 dashboard or app | not built: the semantic views are ready to connect to Power BI or a similar tool |
 | M7 report and demo | `reports/findings.md`; the notebooks are the reproducible demo |
+| M8 weather sources | done: ERA5 country averages (World Bank CCKP) and NASA POWER, weather condition, feature sets D-E, reference data moved to schema `ref` |
 
 ## Marking (set by the instructor)
 

@@ -9,12 +9,12 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
-SOURCE_DIR = DATA_DIR / "raw"            # the four source files
+SOURCE_DIR = DATA_DIR / "raw"            # the six source files
 REFERENCE_DIR = DATA_DIR / "reference"  # seed tables written for the project
 GOLD_DIR = DATA_DIR / "exports"         # Gold layer exported by src.ingest.pipeline
 FIGURES_DIR = PROJECT_ROOT / "reports" / "figures"
 
-# Gold fact window: the years where all four sources overlap
+# Gold fact window: the years where the four Kaggle sources overlap
 # (temperature ends in 2013, pesticides start in 1990).
 ANALYSIS_START_YEAR = 1990
 ANALYSIS_END_YEAR = 2013
@@ -64,6 +64,29 @@ RAIN_BANDS = [
     ("Humid", 1000.0, 2000.0),
     ("Very humid", 2000.0, 100000.0),
 ]
+
+# Weather sources (data/raw/climate_era5.csv and data/raw/weather_nasa_power.csv,
+# downloaded by src.ingest.fetch_weather). Source variable -> Silver column.
+CLIMATE_VARIABLES = {"tas": "temp_c", "hurs": "humidity_pct", "pr": "precip_mm"}
+POWER_PARAMETERS = {"T2M_MAX": "temp_max_c", "T2M_MIN": "temp_min_c",
+                    "WS2M": "wind_speed_ms", "WS2M_MAX": "wind_speed_max_ms"}
+POWER_FILL_VALUE = -999.0
+
+# ERA5 anomalies use the same fixed 1961-1990 normal as the temperature anomaly.
+# The z-scores (and so the weather condition) use a moving normal instead: the
+# mean and standard deviation of the previous MOVING_NORMAL_YEARS years, which
+# keeps the warming trend out of the label.
+MOVING_NORMAL_YEARS = 30
+
+# Weather condition: a year is Hot/Cool (temperature) or Dry/Wet (precipitation)
+# when its z-score is at least this many standard deviations.
+WEATHER_Z_THRESHOLD = 1.0
+TEMP_STATES = [("Cool", "temperature z <= -1 vs the previous 30 years"),
+               ("Normal", "-1 < temperature z < +1"),
+               ("Hot", "temperature z >= +1 vs the previous 30 years")]
+MOISTURE_STATES = [("Dry", "precipitation z <= -1 vs the previous 30 years"),
+                   ("Normal", "-1 < precipitation z < +1"),
+                   ("Wet", "precipitation z >= +1 vs the previous 30 years")]
 
 # Time-ordered evaluation split used by the notebooks.
 TRAIN_END_YEAR = 2007  # train 1990-2007, test 2008-2013

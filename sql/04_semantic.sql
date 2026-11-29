@@ -11,6 +11,7 @@ rewriting the joins, so a metric means the same thing everywhere.
                                          (which also runs every validation query)
     semantic.v_shock_rate_by_crop_region RQ3  do shocks differ by crop and region?
     semantic.v_shock_rate_by_climate     RQ2  which climate/input conditions go with shocks?
+    semantic.v_shock_rate_by_weather     RQ2  which weather conditions (hot, dry, wet, ...) go with shocks?
     semantic.v_shock_rate_by_year        trend: are shocks getting more or less frequent?
     semantic.v_shock_detection           RQ1  how well do the models detect shocks?
                                          (defined in sql/07_ml_outputs.sql, it reads ml.*)
@@ -100,6 +101,30 @@ SELECT
 FROM banded f
 JOIN gold.dim_climate_band b ON b.climate_band_key = f.climate_band_key
 GROUP BY b.climate_band, b.temp_band, b.rain_band, f.pesticide_tercile;
+GO
+
+-- ---------------------------------------------------------------------------
+-- RQ2. Which weather conditions of the year go with shocks?
+-- GRAIN: one row per weather condition x crop group.
+-- The condition compares the year's ERA5 temperature and precipitation with
+-- the country's previous 30 years (gold.dim_weather_condition).
+-- ---------------------------------------------------------------------------
+CREATE OR ALTER VIEW semantic.v_shock_rate_by_weather AS
+SELECT
+    w.weather_condition,
+    w.temp_state,
+    w.moisture_state,
+    cr.crop_group,
+    COUNT(*)                                  AS crop_years,
+    SUM(CAST(f.is_shock AS INT))              AS shocks,
+    100.0 * AVG(CAST(f.is_shock AS FLOAT))    AS shock_rate_pct,
+    AVG(f.precip_anomaly_pct)                 AS avg_precip_anomaly_pct,
+    AVG(f.era5_temp_anomaly_c)                AS avg_temp_anomaly_c,
+    AVG(f.humidity_anomaly_pp)                AS avg_humidity_anomaly_pp
+FROM gold.fact_crop_year f
+JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
+JOIN gold.dim_crop cr             ON cr.crop_key = f.crop_key
+GROUP BY w.weather_condition, w.temp_state, w.moisture_state, cr.crop_group;
 GO
 
 -- ---------------------------------------------------------------------------

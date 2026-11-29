@@ -9,6 +9,10 @@ must return ZERO rows.
     pytest tests/test_sql.py            runs them as tests
     SSMS                                run this file against the AgriPulse database
 
+The first check fails on an empty warehouse: the other checks look for bad
+rows, and an empty table has none, so without it an unloaded warehouse would
+pass every check.
+
 Profiling queries (row counts, known source issues) are in profiling.sql.
 =============================================================================
 */
@@ -17,41 +21,73 @@ USE AgriPulse;
 GO
 
 -- ===========================================================================
--- Bronze and Silver: expect 0 rows
+-- Load completeness: expect 0 rows
 -- ===========================================================================
 
--- check: bronze_rows_have_provenance
-SELECT 'bronze.fao_yield' AS table_name FROM bronze.fao_yield WHERE source_file IS NULL
+-- check: every_table_is_loaded
+-- Tables of the load pipeline that are empty (run build_database.bat, or the
+-- load procedures, to fill them)
+SELECT s.name + '.' + t.name AS empty_table
+FROM sys.tables t
+JOIN sys.schemas s ON s.schema_id = t.schema_id
+WHERE s.name IN ('ref', 'bronze', 'silver', 'gold')
+  AND NOT (s.name = 'silver' AND t.name = 'reject_log')   -- may legitimately be empty
+  AND NOT EXISTS (SELECT 1 FROM sys.partitions p
+                  WHERE p.object_id = t.object_id AND p.index_id IN (0, 1) AND p.rows > 0);
+
+-- ===========================================================================
+-- ref, Bronze and Silver: expect 0 rows
+-- ===========================================================================
+
+-- check: raw_rows_have_provenance
+SELECT 'ref.country' AS table_name FROM ref.country WHERE source_file IS NULL
+UNION ALL SELECT 'ref.country_alias' FROM ref.country_alias WHERE source_file IS NULL
+UNION ALL SELECT 'bronze.fao_yield' FROM bronze.fao_yield WHERE source_file IS NULL
 UNION ALL SELECT 'bronze.wb_rainfall' FROM bronze.wb_rainfall WHERE source_file IS NULL
 UNION ALL SELECT 'bronze.wb_temperature' FROM bronze.wb_temperature WHERE source_file IS NULL
 UNION ALL SELECT 'bronze.fao_pesticides' FROM bronze.fao_pesticides WHERE source_file IS NULL
-UNION ALL SELECT 'bronze.ref_country' FROM bronze.ref_country WHERE source_file IS NULL
-UNION ALL SELECT 'bronze.ref_country_alias' FROM bronze.ref_country_alias WHERE source_file IS NULL;
+UNION ALL SELECT 'bronze.wb_climate' FROM bronze.wb_climate WHERE source_file IS NULL
+UNION ALL SELECT 'bronze.nasa_power' FROM bronze.nasa_power WHERE source_file IS NULL;
 
--- check: bronze_rows_equal_kept_rows_plus_rejects
--- Every Bronze row is either kept in Silver or written to silver.reject_log.
--- Kept rows: rainfall counts observed cells (not imputed ones), temperature
--- counts the city records that were averaged.
+-- check: raw_rows_equal_kept_rows_plus_rejects
+-- Every ref and Bronze row is either kept in Silver or written to
+-- silver.reject_log. Kept rows: rainfall counts observed cells (not imputed
+-- ones), temperature counts the city records that were averaged, the two
+-- weather sources count the values filled in after pivoting (one per raw row).
 WITH counts AS (
-              SELECT 'bronze.fao_yield' AS source_table,
-                     (SELECT COUNT(*) FROM bronze.fao_yield) AS bronze_rows,
-                     (SELECT COUNT(*) FROM silver.fao_yield) AS kept_rows
+              SELECT 'ref.country' AS source_table,
+                     (SELECT COUNT(*) FROM ref.country) AS raw_rows,
+                     (SELECT COUNT(*) FROM silver.country) AS kept_rows
+    UNION ALL SELECT 'ref.country_alias', (SELECT COUNT(*) FROM ref.country_alias),
+                     (SELECT COUNT(*) FROM silver.country_alias)
+    UNION ALL SELECT 'bronze.fao_yield', (SELECT COUNT(*) FROM bronze.fao_yield),
+                     (SELECT COUNT(*) FROM silver.fao_yield)
     UNION ALL SELECT 'bronze.wb_rainfall', (SELECT COUNT(*) FROM bronze.wb_rainfall),
                      (SELECT COUNT(*) FROM silver.wb_rainfall WHERE is_imputed = 0)
     UNION ALL SELECT 'bronze.wb_temperature', (SELECT COUNT(*) FROM bronze.wb_temperature),
                      (SELECT SUM(n_records) FROM silver.wb_temperature)
     UNION ALL SELECT 'bronze.fao_pesticides', (SELECT COUNT(*) FROM bronze.fao_pesticides),
                      (SELECT COUNT(*) FROM silver.fao_pesticides)
-    UNION ALL SELECT 'bronze.ref_country', (SELECT COUNT(*) FROM bronze.ref_country),
-                     (SELECT COUNT(*) FROM silver.country)
-    UNION ALL SELECT 'bronze.ref_country_alias', (SELECT COUNT(*) FROM bronze.ref_country_alias),
-                     (SELECT COUNT(*) FROM silver.country_alias)
+    UNION ALL SELECT 'bronze.wb_climate', (SELECT COUNT(*) FROM bronze.wb_climate),
+                     (SELECT COUNT(temp_c) + COUNT(humidity_pct) + COUNT(precip_mm)
+                      FROM silver.wb_climate)
+    UNION ALL SELECT 'bronze.nasa_power', (SELECT COUNT(*) FROM bronze.nasa_power),
+                     (SELECT COUNT(temp_max_c) + COUNT(temp_min_c) + COUNT(wind_speed_ms)
+                             + COUNT(wind_speed_max_ms)
+                      FROM silver.nasa_power)
 )
-SELECT c.source_table, c.bronze_rows, c.kept_rows, r.rejected_rows
+SELECT c.source_table, c.raw_rows, c.kept_rows, r.rejected_rows
 FROM counts c
 CROSS APPLY (SELECT COUNT(*) AS rejected_rows FROM silver.reject_log l
              WHERE l.source_table = c.source_table) r
-WHERE c.bronze_rows <> c.kept_rows + r.rejected_rows;
+WHERE c.raw_rows <> c.kept_rows + r.rejected_rows;
+
+-- check: country_iso3_unique
+-- The weather sources are matched on ISO3, so it must identify one country
+SELECT iso3, COUNT(*) AS n
+FROM silver.country
+GROUP BY iso3
+HAVING COUNT(*) > 1;
 
 -- check: yield_countries_in_reference
 -- Yield countries that are missing from the country reference
@@ -80,6 +116,23 @@ FROM silver.wb_rainfall
 GROUP BY country_name
 HAVING COUNT(*) <> 2017 - 1985 + 1;
 
+-- check: climate_series_without_gaps
+-- The moving 30-year normal in Gold counts rows, so every climate series must
+-- be a run of consecutive years
+SELECT country_name, MIN(year) AS first_year, MAX(year) AS last_year, COUNT(*) AS years
+FROM silver.wb_climate
+GROUP BY country_name
+HAVING COUNT(*) <> MAX(year) - MIN(year) + 1;
+
+-- check: weather_in_physical_range
+SELECT 'wb_climate' AS source, country_name, year
+FROM silver.wb_climate
+WHERE humidity_pct NOT BETWEEN 0 AND 100 OR precip_mm < 0 OR temp_c NOT BETWEEN -60 AND 60
+UNION ALL
+SELECT 'nasa_power', country_name, year
+FROM silver.nasa_power
+WHERE wind_speed_ms < 0 OR wind_speed_max_ms < wind_speed_ms OR temp_min_c > temp_max_c;
+
 -- ===========================================================================
 -- Gold: expect 0 rows
 -- ===========================================================================
@@ -96,10 +149,35 @@ FROM gold.fact_crop_year f
 LEFT JOIN gold.dim_country c ON c.country_key = f.country_key
 LEFT JOIN gold.dim_crop cr ON cr.crop_key = f.crop_key
 LEFT JOIN gold.dim_year y ON y.year_key = f.year_key
-WHERE c.country_key IS NULL OR cr.crop_key IS NULL OR y.year_key IS NULL;
+LEFT JOIN gold.dim_climate_band b ON b.climate_band_key = f.climate_band_key
+LEFT JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
+WHERE c.country_key IS NULL OR cr.crop_key IS NULL OR y.year_key IS NULL
+   OR (f.climate_band_key IS NOT NULL AND b.climate_band_key IS NULL)
+   OR (f.weather_condition_key IS NOT NULL AND w.weather_condition_key IS NULL);
 
 -- check: fact_has_climate_band
 SELECT * FROM gold.fact_crop_year WHERE climate_band_key IS NULL;
+
+-- check: fact_weather_complete
+-- The weather sources are LEFT JOINed: prove that no crop-year lacks them
+SELECT country_key, crop_key, year_key
+FROM gold.fact_crop_year
+WHERE weather_condition_key IS NULL
+   OR era5_temp_c IS NULL OR era5_temp_anomaly_c IS NULL OR era5_temp_z IS NULL
+   OR humidity_pct IS NULL OR humidity_anomaly_pp IS NULL
+   OR precip_mm IS NULL OR precip_anomaly_pct IS NULL OR precip_z IS NULL
+   OR temp_max_c IS NULL OR temp_min_c IS NULL
+   OR wind_speed_ms IS NULL OR wind_speed_max_ms IS NULL;
+
+-- check: weather_condition_matches_rule
+-- The condition agrees with the two z-scores (threshold 1 standard deviation)
+SELECT f.country_key, f.crop_key, f.year_key, f.era5_temp_z, f.precip_z, w.weather_condition
+FROM gold.fact_crop_year f
+JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
+WHERE w.temp_state <> CASE WHEN f.era5_temp_z >= 1 THEN 'Hot'
+                           WHEN f.era5_temp_z <= -1 THEN 'Cool' ELSE 'Normal' END
+   OR w.moisture_state <> CASE WHEN f.precip_z <= -1 THEN 'Dry'
+                               WHEN f.precip_z >= 1 THEN 'Wet' ELSE 'Normal' END;
 
 -- check: label_matches_threshold
 -- Label consistent with the deviation (threshold -15 %)

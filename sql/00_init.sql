@@ -2,8 +2,11 @@
 =============================================================================
 AgriPulse - 00_init.sql
 =============================================================================
-Creates the AgriPulse database and its six schemas:
-    bronze    - raw CSV data, loaded as-is (all columns NVARCHAR) + provenance
+Creates the AgriPulse database and its seven schemas:
+    ref       - reference (master) data written for the project: the conformed
+                country list and the country-name aliases (sql/00_reference.sql).
+                They are not data sources, so they are kept out of Bronze.
+    bronze    - the six source files, loaded as-is (all columns NVARCHAR) + provenance
     silver    - cleaned, typed, standardized, de-duplicated data + reject log
     gold      - star schema and feature views used for OLAP and data mining
     semantic  - metric catalog and metric views (sql/04_semantic.sql)
@@ -30,6 +33,8 @@ GO
 USE AgriPulse;
 GO
 
+CREATE SCHEMA ref;
+GO
 CREATE SCHEMA bronze;
 GO
 CREATE SCHEMA silver;
@@ -43,8 +48,8 @@ GO
 CREATE SCHEMA audit;
 GO
 
--- One row per target table per load procedure run. Written by bronze.load_bronze,
--- silver.load_silver and gold.load_gold, on success and on failure.
+-- One row per target table per load procedure run. Written by ref.load_reference,
+-- bronze.load_bronze, silver.load_silver and gold.load_gold, on success and on failure.
 CREATE TABLE audit.load_log (
     load_id         BIGINT IDENTITY(1,1) PRIMARY KEY,
     batch_id        UNIQUEIDENTIFIER NOT NULL,   -- one per procedure call

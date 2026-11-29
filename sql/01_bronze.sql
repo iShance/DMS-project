@@ -2,10 +2,15 @@
 =============================================================================
 AgriPulse - 01_bronze.sql
 =============================================================================
-Bronze layer. Run after 00_init.sql.
+Bronze layer. Run after 00_reference.sql.
     Part 1  raw tables (all NVARCHAR) + provenance columns + load views
-    Part 2  bronze.load_bronze: TRUNCATE + BULK INSERT every CSV file
+    Part 2  bronze.load_bronze: TRUNCATE + BULK INSERT every source file
 Load with:  EXEC bronze.load_bronze @data_path = 'C:\AgriPulse\data';
+
+WARNING: executing this whole script drops and recreates the Bronze tables,
+so they are EMPTY until bronze.load_bronze runs again (and Silver and Gold
+must then be reloaded too). In a presentation, select one query and run only
+that; to rebuild everything run build_database.bat.
 =============================================================================
 */
 
@@ -16,17 +21,23 @@ GO
 =============================================================================
 Part 1: tables
 =============================================================================
-Bronze layer tables. One table per source file, columns in the same order as
-the CSV header. Every column is NVARCHAR so that the raw load never fails on a
-bad value (e.g. the empty rainfall and temperature cells); typing and
-cleaning happen in Silver.
+Bronze layer tables. One table per source file (six sources, six tables),
+columns in the same order as the CSV header. Every column is NVARCHAR so that
+the raw load never fails on a bad value (e.g. the empty rainfall and
+temperature cells); typing and cleaning happen in Silver.
 
-    bronze.fao_yield          <- data/raw/yield.csv       (FAO)
-    bronze.wb_rainfall        <- data/raw/rainfall.csv    (World Bank)
-    bronze.wb_temperature     <- data/raw/temp.csv        (World Bank)
-    bronze.fao_pesticides     <- data/raw/pesticides.csv  (FAO)
-    bronze.ref_country        <- data/reference/country_reference.csv
-    bronze.ref_country_alias  <- data/reference/country_aliases.csv
+    bronze.fao_yield       <- data/raw/yield.csv               (FAO, via Kaggle)
+    bronze.wb_rainfall     <- data/raw/rainfall.csv            (World Bank, via Kaggle)
+    bronze.wb_temperature  <- data/raw/temp.csv                (via Kaggle)
+    bronze.fao_pesticides  <- data/raw/pesticides.csv          (FAO, via Kaggle)
+    bronze.wb_climate      <- data/raw/climate_era5.csv        (World Bank Climate
+                              Change Knowledge Portal, ERA5 country averages:
+                              temperature, humidity, precipitation)
+    bronze.nasa_power      <- data/raw/weather_nasa_power.csv  (NASA POWER at the
+                              capital city: max/min temperature, wind speed)
+
+The two files in data/reference/ are master data written by the team, not
+sources: they are loaded into the ref schema (sql/00_reference.sql).
 
 Provenance: every table ends with two technical columns,
     source_file   full path of the file the row was loaded from
@@ -111,33 +122,39 @@ SELECT domain, area, element, item, year, unit, value
 FROM bronze.fao_pesticides;
 GO
 
-IF OBJECT_ID('bronze.ref_country', 'U') IS NOT NULL DROP TABLE bronze.ref_country;
+IF OBJECT_ID('bronze.wb_climate', 'U') IS NOT NULL DROP TABLE bronze.wb_climate;
 GO
-CREATE TABLE bronze.ref_country (
-    country_name  NVARCHAR(100),
+CREATE TABLE bronze.wb_climate (
     iso3          NVARCHAR(10),
-    region        NVARCHAR(50),
+    variable      NVARCHAR(20),    -- tas, hurs, pr
+    period        NVARCHAR(20),    -- e.g. '1990-07' (the API labels annual values by mid-year)
+    value         NVARCHAR(30),
     source_file   NVARCHAR(500),
     ingested_at   DATETIME2 NOT NULL DEFAULT SYSDATETIME()
 );
 GO
-CREATE OR ALTER VIEW bronze.v_ref_country_load AS
-SELECT country_name, iso3, region
-FROM bronze.ref_country;
+CREATE OR ALTER VIEW bronze.v_wb_climate_load AS
+SELECT iso3, variable, period, value
+FROM bronze.wb_climate;
 GO
 
-IF OBJECT_ID('bronze.ref_country_alias', 'U') IS NOT NULL DROP TABLE bronze.ref_country_alias;
+IF OBJECT_ID('bronze.nasa_power', 'U') IS NOT NULL DROP TABLE bronze.nasa_power;
 GO
-CREATE TABLE bronze.ref_country_alias (
-    source_name   NVARCHAR(100),
-    country_name  NVARCHAR(100),
+CREATE TABLE bronze.nasa_power (
+    iso3          NVARCHAR(10),
+    capital_city  NVARCHAR(100),
+    latitude      NVARCHAR(30),
+    longitude     NVARCHAR(30),
+    parameter     NVARCHAR(20),    -- T2M_MAX, T2M_MIN, WS2M, WS2M_MAX
+    year          NVARCHAR(10),
+    value         NVARCHAR(30),
     source_file   NVARCHAR(500),
     ingested_at   DATETIME2 NOT NULL DEFAULT SYSDATETIME()
 );
 GO
-CREATE OR ALTER VIEW bronze.v_ref_country_alias_load AS
-SELECT source_name, country_name
-FROM bronze.ref_country_alias;
+CREATE OR ALTER VIEW bronze.v_nasa_power_load AS
+SELECT iso3, capital_city, latitude, longitude, parameter, year, value
+FROM bronze.nasa_power;
 GO
 
 /*
@@ -152,8 +169,8 @@ and stamp the provenance column source_file. No transformation happens here.
 Every file writes one row to audit.load_log (SUCCESS or FAILED).
 
 Parameter
-    @data_path  The project's "data" folder (the one holding raw\ and
-                reference\) as seen BY THE SQL SERVER SERVICE, e.g.
+    @data_path  The project's "data" folder (the one holding raw\) as
+                seen BY THE SQL SERVER SERVICE, e.g.
                 'C:\AgriPulse\data'. A trailing backslash is optional.
 
 Notes
@@ -189,8 +206,8 @@ BEGIN
         (2, 'bronze.wb_rainfall',       'bronze.v_wb_rainfall_load',       'raw\rainfall.csv'),
         (3, 'bronze.wb_temperature',    'bronze.v_wb_temperature_load',    'raw\temp.csv'),
         (4, 'bronze.fao_pesticides',    'bronze.v_fao_pesticides_load',    'raw\pesticides.csv'),
-        (5, 'bronze.ref_country',       'bronze.v_ref_country_load',       'reference\country_reference.csv'),
-        (6, 'bronze.ref_country_alias', 'bronze.v_ref_country_alias_load', 'reference\country_aliases.csv');
+        (5, 'bronze.wb_climate',        'bronze.v_wb_climate_load',        'raw\climate_era5.csv'),
+        (6, 'bronze.nasa_power',        'bronze.v_nasa_power_load',        'raw\weather_nasa_power.csv');
 
     DECLARE @table SYSNAME, @view SYSNAME, @file NVARCHAR(200), @full_path NVARCHAR(600), @rows INT;
 

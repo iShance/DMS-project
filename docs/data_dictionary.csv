@@ -1,4 +1,13 @@
 layer,table,column,data_type,definition,source,pii_flag,nullable,quality_rule
+ref,ref.country,country_name,NVARCHAR(100),Conformed country name (seed table written for the project),data/reference/country_reference.csv,no,yes,none (raw text)
+ref,ref.country,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 code,data/reference/country_reference.csv,no,yes,none (raw text)
+ref,ref.country,region,NVARCHAR(50),World Bank region,data/reference/country_reference.csv,no,yes,none (raw text)
+ref,ref.country,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/reference/country_reference.csv,no,yes,none (raw text)
+ref,ref.country,ingested_at,DATETIME2,Provenance: when ref.load_reference wrote the row,data/reference/country_reference.csv,no,no,none (raw text)
+ref,ref.country_alias,source_name,NVARCHAR(100),Country spelling used by one of the sources,data/reference/country_aliases.csv,no,yes,none (raw text)
+ref,ref.country_alias,country_name,NVARCHAR(100),Conformed name that spelling maps to,data/reference/country_aliases.csv,no,yes,none (raw text)
+ref,ref.country_alias,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/reference/country_aliases.csv,no,yes,none (raw text)
+ref,ref.country_alias,ingested_at,DATETIME2,Provenance: when ref.load_reference wrote the row,data/reference/country_aliases.csv,no,no,none (raw text)
 bronze,bronze.fao_pesticides,domain,NVARCHAR(50),"FAO domain name, as received",data/raw/pesticides.csv,no,yes,none (raw text)
 bronze,bronze.fao_pesticides,area,NVARCHAR(100),Country name as written by FAO,data/raw/pesticides.csv,no,yes,none (raw text)
 bronze,bronze.fao_pesticides,element,NVARCHAR(50),Measure (expected 'Use'),data/raw/pesticides.csv,no,yes,none (raw text)
@@ -22,15 +31,21 @@ bronze,bronze.fao_yield,unit,NVARCHAR(20),Unit of value (expected 'hg/ha'),data/
 bronze,bronze.fao_yield,value,NVARCHAR(30),"Yield value, as received (0 marks a missing FAO record)",data/raw/yield.csv,no,yes,none (raw text)
 bronze,bronze.fao_yield,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/raw/yield.csv,no,yes,none (raw text)
 bronze,bronze.fao_yield,ingested_at,DATETIME2,Provenance: when bronze.load_bronze wrote the row,data/raw/yield.csv,no,no,none (raw text)
-bronze,bronze.ref_country,country_name,NVARCHAR(100),Conformed country name (seed table written for the project),data/reference/country_reference.csv,no,yes,none (raw text)
-bronze,bronze.ref_country,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 code,data/reference/country_reference.csv,no,yes,none (raw text)
-bronze,bronze.ref_country,region,NVARCHAR(50),World Bank region,data/reference/country_reference.csv,no,yes,none (raw text)
-bronze,bronze.ref_country,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/reference/country_reference.csv,no,yes,none (raw text)
-bronze,bronze.ref_country,ingested_at,DATETIME2,Provenance: when bronze.load_bronze wrote the row,data/reference/country_reference.csv,no,no,none (raw text)
-bronze,bronze.ref_country_alias,source_name,NVARCHAR(100),Country spelling used by one of the sources,data/reference/country_aliases.csv,no,yes,none (raw text)
-bronze,bronze.ref_country_alias,country_name,NVARCHAR(100),Conformed name that spelling maps to,data/reference/country_aliases.csv,no,yes,none (raw text)
-bronze,bronze.ref_country_alias,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/reference/country_aliases.csv,no,yes,none (raw text)
-bronze,bronze.ref_country_alias,ingested_at,DATETIME2,Provenance: when bronze.load_bronze wrote the row,data/reference/country_aliases.csv,no,no,none (raw text)
+bronze,bronze.nasa_power,iso3,NVARCHAR(10),"ISO3 code of the country, as received",data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,capital_city,NVARCHAR(100),Capital city whose coordinates were queried (World Bank country API),data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,latitude,NVARCHAR(30),"Latitude of the capital (decimal degrees), as received",data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,longitude,NVARCHAR(30),"Longitude of the capital (decimal degrees), as received",data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,parameter,NVARCHAR(20),"NASA POWER parameter: T2M_MAX, T2M_MIN, WS2M, WS2M_MAX",data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,year,NVARCHAR(10),"Calendar year, as received",data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,value,NVARCHAR(30),"Annual value (POWER month 13), as received; -999 means no data",data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/raw/weather_nasa_power.csv,no,yes,none (raw text)
+bronze,bronze.nasa_power,ingested_at,DATETIME2,Provenance: when bronze.load_bronze wrote the row,data/raw/weather_nasa_power.csv,no,no,none (raw text)
+bronze,bronze.wb_climate,iso3,NVARCHAR(10),"ISO3 code of the country, aggregate or territory, as received",data/raw/climate_era5.csv,no,yes,none (raw text)
+bronze,bronze.wb_climate,variable,NVARCHAR(20),"Climate variable: tas (mean temperature, deg C), hurs (relative humidity, %), pr (precipitation, mm per year)",data/raw/climate_era5.csv,no,yes,none (raw text)
+bronze,bronze.wb_climate,period,NVARCHAR(20),"Year of the annual value, as received (labelled by mid-year, e.g. 1990-07)",data/raw/climate_era5.csv,no,yes,none (raw text)
+bronze,bronze.wb_climate,value,NVARCHAR(30),"Annual value of the variable, as received",data/raw/climate_era5.csv,no,yes,none (raw text)
+bronze,bronze.wb_climate,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/raw/climate_era5.csv,no,yes,none (raw text)
+bronze,bronze.wb_climate,ingested_at,DATETIME2,Provenance: when bronze.load_bronze wrote the row,data/raw/climate_era5.csv,no,no,none (raw text)
 bronze,bronze.wb_rainfall,area,NVARCHAR(100),Country name as written in the rainfall file,data/raw/rainfall.csv,no,yes,none (raw text)
 bronze,bronze.wb_rainfall,year,NVARCHAR(10),"Calendar year, as received",data/raw/rainfall.csv,no,yes,none (raw text)
 bronze,bronze.wb_rainfall,average_rain_fall_mm_per_year,NVARCHAR(30),"Average annual rainfall (mm), as received; blank or '..' when missing",data/raw/rainfall.csv,no,yes,none (raw text)
@@ -41,13 +56,13 @@ bronze,bronze.wb_temperature,country,NVARCHAR(100),Country name; several city/st
 bronze,bronze.wb_temperature,avg_temp,NVARCHAR(30),"Annual average temperature (°C), as received; blank when missing",data/raw/temp.csv,no,yes,none (raw text)
 bronze,bronze.wb_temperature,source_file,NVARCHAR(500),Provenance: full path of the file the row was loaded from,data/raw/temp.csv,no,yes,none (raw text)
 bronze,bronze.wb_temperature,ingested_at,DATETIME2,Provenance: when bronze.load_bronze wrote the row,data/raw/temp.csv,no,no,none (raw text)
-silver,silver.country,country_name,NVARCHAR(100),Conformed country name (source spelling mapped through silver.country_alias),bronze.ref_country,no,no,"unique, not empty (else rejected)"
-silver,silver.country,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 country code,bronze.ref_country,no,yes,
-silver,silver.country,region,NVARCHAR(50),World Bank region,bronze.ref_country,no,yes,
-silver,silver.country,dwh_create_date,DATETIME2,When the pipeline wrote the row,bronze.ref_country,no,no,
-silver,silver.country_alias,source_name,NVARCHAR(100),Country spelling used by a source,bronze.ref_country_alias,no,no,"unique, not empty (else rejected)"
-silver,silver.country_alias,country_name,NVARCHAR(100),Conformed country name it maps to,bronze.ref_country_alias,no,no,exists in silver.country (check aliases_point_to_reference)
-silver,silver.country_alias,dwh_create_date,DATETIME2,When the pipeline wrote the row,bronze.ref_country_alias,no,no,
+silver,silver.country,country_name,NVARCHAR(100),Conformed country name (source spelling mapped through silver.country_alias),ref.country,no,no,"unique, not empty (else rejected)"
+silver,silver.country,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 country code,ref.country,no,yes,
+silver,silver.country,region,NVARCHAR(50),World Bank region,ref.country,no,yes,
+silver,silver.country,dwh_create_date,DATETIME2,When the pipeline wrote the row,ref.country,no,no,
+silver,silver.country_alias,source_name,NVARCHAR(100),Country spelling used by a source,ref.country_alias,no,no,"unique, not empty (else rejected)"
+silver,silver.country_alias,country_name,NVARCHAR(100),Conformed country name it maps to,ref.country_alias,no,no,exists in silver.country (check aliases_point_to_reference)
+silver,silver.country_alias,dwh_create_date,DATETIME2,When the pipeline wrote the row,ref.country_alias,no,no,
 silver,silver.fao_pesticides,country_name,NVARCHAR(100),Conformed country name (source spelling mapped through silver.country_alias),bronze.fao_pesticides,no,no,
 silver,silver.fao_pesticides,year,INT,"Calendar year, as received",bronze.fao_pesticides,no,no,
 silver,silver.fao_pesticides,pesticides_tonnes,FLOAT,"Pesticide use, tonnes of active ingredients (country total)",bronze.fao_pesticides,no,no,>= 0 (else rejected)
@@ -61,13 +76,31 @@ silver,silver.fao_yield,crop_group,NVARCHAR(30),"Cereals, Roots & Tubers, Oilsee
 silver,silver.fao_yield,year,INT,"Calendar year, as received",bronze.fao_yield,no,no,not NULL (else rejected)
 silver,silver.fao_yield,yield_hg_ha,"DECIMAL(18,2)","Crop yield, hectograms per hectare (10 hg/ha = 1 kg/ha)",bronze.fao_yield,no,no,> 0 (else rejected; check yield_positive)
 silver,silver.fao_yield,dwh_create_date,DATETIME2,When the pipeline wrote the row,bronze.fao_yield,no,no,
-silver,silver.reject_log,reject_id,BIGINT,Surrogate key of the rejected row,all bronze tables (silver.load_silver),no,no,
-silver,silver.reject_log,source_table,NVARCHAR(100),Bronze table the rejected row came from,all bronze tables (silver.load_silver),no,no,
-silver,silver.reject_log,business_key,NVARCHAR(400),Natural key of the rejected row as written in the source,all bronze tables (silver.load_silver),no,yes,
-silver,silver.reject_log,column_name,NVARCHAR(100),Column that failed the rule,all bronze tables (silver.load_silver),no,yes,
-silver,silver.reject_log,raw_value,NVARCHAR(100),That column's value as received (NULL = empty),all bronze tables (silver.load_silver),no,yes,
-silver,silver.reject_log,reason,NVARCHAR(200),Rule the row failed,all bronze tables (silver.load_silver),no,no,bronze rows = kept rows + rejected rows (check bronze_rows_equal_kept_rows_plus_rejects)
-silver,silver.reject_log,dwh_create_date,DATETIME2,When the pipeline wrote the row,all bronze tables (silver.load_silver),no,no,
+silver,silver.nasa_power,country_name,NVARCHAR(100),Conformed country name (ISO3 matched to silver.country),bronze.nasa_power,no,no,ISO3 in silver.country (else rejected)
+silver,silver.nasa_power,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 country code,bronze.nasa_power,no,no,
+silver,silver.nasa_power,year,INT,Calendar year,bronze.nasa_power,no,no,
+silver,silver.nasa_power,capital_city,NVARCHAR(100),Capital city the values describe,bronze.nasa_power,no,yes,
+silver,silver.nasa_power,latitude,FLOAT,Latitude of the capital (decimal degrees),bronze.nasa_power,no,yes,
+silver,silver.nasa_power,longitude,FLOAT,Longitude of the capital (decimal degrees),bronze.nasa_power,no,yes,
+silver,silver.nasa_power,temp_max_c,FLOAT,Highest temperature of the year at the capital (deg C),bronze.nasa_power (T2M_MAX),no,yes,-999 fill value rejected; >= temp_min_c
+silver,silver.nasa_power,temp_min_c,FLOAT,Lowest temperature of the year at the capital (deg C),bronze.nasa_power (T2M_MIN),no,yes,-999 fill value rejected
+silver,silver.nasa_power,wind_speed_ms,FLOAT,Mean wind speed at 2 m at the capital (m/s),bronze.nasa_power (WS2M),no,yes,>= 0 (else rejected)
+silver,silver.nasa_power,wind_speed_max_ms,FLOAT,Highest wind speed of the year at 2 m at the capital (m/s),bronze.nasa_power (WS2M_MAX),no,yes,>= wind_speed_ms
+silver,silver.nasa_power,dwh_create_date,DATETIME2,When the pipeline wrote the row,bronze.nasa_power,no,no,
+silver,silver.reject_log,reject_id,BIGINT,Surrogate key of the rejected row,all ref and Bronze tables (silver.load_silver),no,no,
+silver,silver.reject_log,source_table,NVARCHAR(100),Bronze table the rejected row came from,all ref and Bronze tables (silver.load_silver),no,no,
+silver,silver.reject_log,business_key,NVARCHAR(400),Natural key of the rejected row as written in the source,all ref and Bronze tables (silver.load_silver),no,yes,
+silver,silver.reject_log,column_name,NVARCHAR(100),Column that failed the rule,all ref and Bronze tables (silver.load_silver),no,yes,
+silver,silver.reject_log,raw_value,NVARCHAR(100),That column's value as received (NULL = empty),all ref and Bronze tables (silver.load_silver),no,yes,
+silver,silver.reject_log,reason,NVARCHAR(200),Rule the row failed,all ref and Bronze tables (silver.load_silver),no,no,raw rows = kept rows + rejected rows (check raw_rows_equal_kept_rows_plus_rejects)
+silver,silver.reject_log,dwh_create_date,DATETIME2,When the pipeline wrote the row,all ref and Bronze tables (silver.load_silver),no,no,
+silver,silver.wb_climate,country_name,NVARCHAR(100),Conformed country name (ISO3 matched to silver.country),bronze.wb_climate,no,no,ISO3 in silver.country (else rejected)
+silver,silver.wb_climate,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 country code,bronze.wb_climate,no,no,
+silver,silver.wb_climate,year,INT,Calendar year,bronze.wb_climate,no,no,no gaps per country (check climate_series_without_gaps)
+silver,silver.wb_climate,temp_c,FLOAT,"Mean annual temperature, ERA5 country average (deg C)",bronze.wb_climate (variable tas),no,yes,between -60 and 60 (else rejected)
+silver,silver.wb_climate,humidity_pct,FLOAT,"Mean relative humidity, ERA5 country average (%)",bronze.wb_climate (variable hurs),no,yes,between 0 and 100 (else rejected)
+silver,silver.wb_climate,precip_mm,FLOAT,"Annual precipitation, ERA5 country average (mm)",bronze.wb_climate (variable pr),no,yes,>= 0 (else rejected)
+silver,silver.wb_climate,dwh_create_date,DATETIME2,When the pipeline wrote the row,bronze.wb_climate,no,no,
 silver,silver.wb_rainfall,country_name,NVARCHAR(100),Conformed country name (source spelling mapped through silver.country_alias),bronze.wb_rainfall,no,no,
 silver,silver.wb_rainfall,year,INT,"Calendar year, as received",bronze.wb_rainfall,no,no,complete 1985-2017 grid per country (check rainfall_grid_complete)
 silver,silver.wb_rainfall,rainfall_mm,FLOAT,Annual rainfall (mm); the country mean when is_imputed = 1,bronze.wb_rainfall,no,no,>= 0 (else rejected)
@@ -96,6 +129,11 @@ gold,gold.dim_crop,crop_key,INT,Surrogate key of the crop (gold.dim_crop),silver
 gold,gold.dim_crop,crop_name,NVARCHAR(100),Crop name (FAO item),silver.fao_yield,no,no,
 gold,gold.dim_crop,fao_item_code,INT,FAO item (crop) code,silver.fao_yield,no,no,
 gold,gold.dim_crop,crop_group,NVARCHAR(30),"Cereals, Roots & Tubers, Oilseeds or Starchy Fruits",silver.fao_yield,no,no,
+gold,gold.dim_weather_condition,weather_condition_key,INT,Surrogate key of the weather condition,condition definitions (static),no,no,primary key
+gold,gold.dim_weather_condition,weather_condition,NVARCHAR(20),"Condition label, e.g. 'Hot & dry' (9 conditions)",condition definitions (static),no,no,unique
+gold,gold.dim_weather_condition,temp_state,NVARCHAR(10),Cool / Normal / Hot (ERA5 temperature z vs the previous 30 years),condition definitions (static),no,no,
+gold,gold.dim_weather_condition,moisture_state,NVARCHAR(10),Dry / Normal / Wet (ERA5 precipitation z vs the previous 30 years),condition definitions (static),no,no,
+gold,gold.dim_weather_condition,description,NVARCHAR(200),The rule that defines the condition,condition definitions (static),no,no,
 gold,gold.dim_year,year_key,INT,"Year key (= calendar year, gold.dim_year)",generated (1990-2013),no,no,
 gold,gold.dim_year,year,INT,Calendar year,generated (1990-2013),no,no,
 gold,gold.dim_year,decade,NVARCHAR(10),"Decade label, e.g. 1990s",generated (1990-2013),no,no,
@@ -104,6 +142,7 @@ gold,gold.fact_crop_year,country_key,INT,Surrogate key of the country (gold.dim_
 gold,gold.fact_crop_year,crop_key,INT,Surrogate key of the crop (gold.dim_crop),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,exists in dim_crop (check fact_no_orphan_keys)
 gold,gold.fact_crop_year,year_key,INT,"Year key (= calendar year, gold.dim_year)",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,exists in dim_year (check fact_no_orphan_keys)
 gold,gold.fact_crop_year,climate_band_key,INT,Surrogate key of the climate band (gold.dim_climate_band),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,not NULL (check fact_has_climate_band)
+gold,gold.fact_crop_year,weather_condition_key,INT,Surrogate key of the weather condition (gold.dim_weather_condition),silver.wb_climate (ERA5),no,yes,matches the two z-scores (check weather_condition_matches_rule)
 gold,gold.fact_crop_year,yield_hg_ha,FLOAT,"Crop yield, hectograms per hectare",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,
 gold,gold.fact_crop_year,prev_yield_hg_ha,FLOAT,Yield of the previous calendar year (NULL if missing),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,
 gold,gold.fact_crop_year,yoy_change_pct,FLOAT,"Yield / previous yield - 1, in %",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,
@@ -121,6 +160,18 @@ gold,gold.fact_crop_year,temp_anomaly_c,FLOAT,avg_temp_c - temp_normal_c (°C),s
 gold,gold.fact_crop_year,pesticides_tonnes,FLOAT,"Pesticide use, tonnes of active ingredients (country total)",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,
 gold,gold.fact_crop_year,pesticide_intensity,FLOAT,LOG10(1 + pesticides_tonnes),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,
 gold,gold.fact_crop_year,pesticide_yoy_pct,FLOAT,"Pesticide use / previous year - 1, in % (NULL if gap)",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,
+gold,gold.fact_crop_year,era5_temp_c,FLOAT,"Mean annual temperature, ERA5 country average (deg C)",silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,era5_temp_anomaly_c,FLOAT,ERA5 temperature minus the country's 1961-1990 mean (deg C),silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,era5_temp_z,FLOAT,"ERA5 temperature minus the mean of the previous 30 years, divided by their standard deviation (moving normal)",silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,humidity_pct,FLOAT,"Mean relative humidity, ERA5 country average (%)",silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,humidity_anomaly_pp,FLOAT,Relative humidity minus the country's 1961-1990 mean (percentage points),silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,precip_mm,FLOAT,"Annual precipitation, ERA5 country average (mm)",silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,precip_anomaly_pct,FLOAT,Precipitation / the country's 1961-1990 mean - 1 (%),silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,precip_z,FLOAT,"Precipitation minus the mean of the previous 30 years, divided by their standard deviation (moving normal)",silver.wb_climate (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,temp_max_c,FLOAT,"Highest temperature of the year at the capital city (NASA POWER T2M_MAX, deg C)",silver.nasa_power (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,temp_min_c,FLOAT,"Lowest temperature of the year at the capital city (NASA POWER T2M_MIN, deg C)",silver.nasa_power (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,wind_speed_ms,FLOAT,"Mean wind speed at 2 m at the capital city (NASA POWER WS2M, m/s)",silver.nasa_power (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,wind_speed_max_ms,FLOAT,"Highest wind speed of the year at 2 m at the capital city (NASA POWER WS2M_MAX, m/s)",silver.nasa_power (NASA POWER),no,yes,not NULL (check fact_weather_complete)
 gold,gold.features_shock,country_key,INT,Surrogate key of the country (gold.dim_country),gold.fact_crop_year + dims,no,no,
 gold,gold.features_shock,crop_key,INT,Surrogate key of the crop (gold.dim_crop),gold.fact_crop_year + dims,no,no,
 gold,gold.features_shock,year_key,INT,"Year key (= calendar year, gold.dim_year)",gold.fact_crop_year + dims,no,no,
@@ -134,6 +185,16 @@ gold,gold.features_shock,pesticide_intensity,FLOAT,LOG10(1 + pesticides_tonnes),
 gold,gold.features_shock,rainfall_mm,FLOAT,Annual rainfall of the country-year (mm),gold.fact_crop_year + dims,no,no,
 gold,gold.features_shock,prev_yield_dev_pct,FLOAT,Last year's yield_dev_pct (known before the harvest),gold.fact_crop_year + dims,no,yes,
 gold,gold.features_shock,prev_is_shock,TINYINT,Last year's label (known before the harvest; NULL if no label last year),gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,era5_temp_anomaly_c,FLOAT,ERA5 temperature minus the country's 1961-1990 mean (deg C),gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,era5_temp_z,FLOAT,"ERA5 temperature minus the mean of the previous 30 years, divided by their standard deviation (moving normal)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,humidity_anomaly_pp,FLOAT,Relative humidity minus the country's 1961-1990 mean (percentage points),gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,precip_z,FLOAT,"Precipitation minus the mean of the previous 30 years, divided by their standard deviation (moving normal)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,precip_anomaly_pct,FLOAT,Precipitation / the country's 1961-1990 mean - 1 (%),gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,temp_max_c,FLOAT,"Highest temperature of the year at the capital city (NASA POWER T2M_MAX, deg C)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,temp_min_c,FLOAT,"Lowest temperature of the year at the capital city (NASA POWER T2M_MIN, deg C)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,wind_speed_ms,FLOAT,"Mean wind speed at 2 m at the capital city (NASA POWER WS2M, m/s)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,wind_speed_max_ms,FLOAT,"Highest wind speed of the year at 2 m at the capital city (NASA POWER WS2M_MAX, m/s)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,weather_condition,NVARCHAR(20),"Weather condition of the year: temperature state x moisture state, e.g. 'Hot & dry'",gold.fact_crop_year + dims,no,yes,
 gold,gold.features_shock,is_shock,TINYINT,"LABEL: 1 if yield_dev_pct <= -15, else 0",gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,country_name,NVARCHAR(100),Conformed country name (source spelling mapped through silver.country_alias),gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 country code,gold.fact_crop_year + dims,no,yes,
@@ -145,6 +206,9 @@ gold,gold.vw_ml_dataset,decade,NVARCHAR(10),"Decade label, e.g. 1990s",gold.fact
 gold,gold.vw_ml_dataset,climate_band,NVARCHAR(40),Temperature band / rainfall band of the country's climate normals,gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,temp_band,NVARCHAR(20),Cold < 10 °C <= Temperate < 20 °C <= Warm < 25 °C <= Hot,gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,rain_band,NVARCHAR(20),Arid < 250 mm <= Semi-arid < 500 <= Sub-humid < 1000 <= Humid < 2000 <= Very humid,gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,weather_condition,NVARCHAR(20),"Weather condition of the year: temperature state x moisture state, e.g. 'Hot & dry'",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,temp_state,NVARCHAR(10),"Cool / Normal / Hot: ERA5 temperature z <= -1, between, >= +1 (vs the previous 30 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,moisture_state,NVARCHAR(10),"Dry / Normal / Wet: precipitation z <= -1, between, >= +1 (vs the previous 30 years)",gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,yield_hg_ha,FLOAT,"Crop yield, hectograms per hectare",gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,prev_yield_hg_ha,FLOAT,Yield of the previous calendar year (NULL if missing),gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,yoy_change_pct,FLOAT,"Yield / previous yield - 1, in %",gold.fact_crop_year + dims,no,yes,
@@ -161,6 +225,18 @@ gold,gold.vw_ml_dataset,temp_anomaly_c,FLOAT,avg_temp_c - temp_normal_c (°C),go
 gold,gold.vw_ml_dataset,pesticides_tonnes,FLOAT,"Pesticide use, tonnes of active ingredients (country total)",gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,pesticide_intensity,FLOAT,LOG10(1 + pesticides_tonnes),gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,pesticide_yoy_pct,FLOAT,"Pesticide use / previous year - 1, in % (NULL if gap)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,era5_temp_c,FLOAT,"Mean annual temperature, ERA5 country average (deg C)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,era5_temp_anomaly_c,FLOAT,ERA5 temperature minus the country's 1961-1990 mean (deg C),gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,era5_temp_z,FLOAT,"ERA5 temperature minus the mean of the previous 30 years, divided by their standard deviation (moving normal)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,humidity_pct,FLOAT,"Mean relative humidity, ERA5 country average (%)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,humidity_anomaly_pp,FLOAT,Relative humidity minus the country's 1961-1990 mean (percentage points),gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,precip_mm,FLOAT,"Annual precipitation, ERA5 country average (mm)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,precip_anomaly_pct,FLOAT,Precipitation / the country's 1961-1990 mean - 1 (%),gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,precip_z,FLOAT,"Precipitation minus the mean of the previous 30 years, divided by their standard deviation (moving normal)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,temp_max_c,FLOAT,"Highest temperature of the year at the capital city (NASA POWER T2M_MAX, deg C)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,temp_min_c,FLOAT,"Lowest temperature of the year at the capital city (NASA POWER T2M_MIN, deg C)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,wind_speed_ms,FLOAT,"Mean wind speed at 2 m at the capital city (NASA POWER WS2M, m/s)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,wind_speed_max_ms,FLOAT,"Highest wind speed of the year at 2 m at the capital city (NASA POWER WS2M_MAX, m/s)",gold.fact_crop_year + dims,no,yes,
 semantic,semantic.metric_catalog,metric_name,NVARCHAR(100),Metric identifier (name in semantic/metrics.yml),semantic/metrics.yml (python -m src.semantic.sync_metrics),no,no,
 semantic,semantic.metric_catalog,label,NVARCHAR(200),Display name,semantic/metrics.yml (python -m src.semantic.sync_metrics),no,no,
 semantic,semantic.metric_catalog,definition,NVARCHAR(1000),Business meaning of the metric,semantic/metrics.yml (python -m src.semantic.sync_metrics),no,no,
@@ -189,9 +265,9 @@ semantic,semantic.v_shock_detection,actual_shocks,INT,Actual shocks among scored
 semantic,semantic.v_shock_detection,predicted_shocks,INT,Crop-years predicted as shocks,ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
 semantic,semantic.v_shock_detection,true_alarms,INT,Predicted shocks that were shocks,ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
 semantic,semantic.v_shock_detection,false_alarms,INT,Predicted shocks that were not shocks,ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
-semantic,semantic.v_shock_detection,detection_rate_pct,NUMERIC,"true_alarms / actual_shocks (recall), in %",ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
-semantic,semantic.v_shock_detection,precision_pct,NUMERIC,"true_alarms / predicted_shocks, in %",ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
-semantic,semantic.v_shock_detection,false_alarm_rate_pct,NUMERIC,"false_alarms / normal crop-years, in %",ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
+semantic,semantic.v_shock_detection,detection_rate_pct,"NUMERIC(26,12)","true_alarms / actual_shocks (recall), in %",ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
+semantic,semantic.v_shock_detection,precision_pct,"NUMERIC(26,12)","true_alarms / predicted_shocks, in %",ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
+semantic,semantic.v_shock_detection,false_alarm_rate_pct,"NUMERIC(26,12)","false_alarms / normal crop-years, in %",ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,yes,
 semantic,semantic.v_shock_detection,test_roc_auc,FLOAT,ROC-AUC on the test years,ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,no,
 semantic,semantic.v_shock_detection,test_pr_auc,FLOAT,PR-AUC (average precision) on the test years,ml.shock_prediction + ml.model_run + gold.fact_crop_year,no,no,
 semantic,semantic.v_shock_rate_by_climate,climate_band,NVARCHAR(40),Temperature band / rainfall band of the country's climate normals,gold star schema,no,no,
@@ -211,6 +287,16 @@ semantic,semantic.v_shock_rate_by_crop_region,crop_years,INT,Number of crop-year
 semantic,semantic.v_shock_rate_by_crop_region,shocks,INT,Number of shocks (metric shock_count),gold star schema,no,yes,
 semantic,semantic.v_shock_rate_by_crop_region,shock_rate_pct,FLOAT,Shock rate in % (metric shock_rate_pct),gold star schema,no,yes,
 semantic,semantic.v_shock_rate_by_crop_region,avg_yield_dev_pct,FLOAT,Metric avg_yield_dev_pct,gold star schema,no,yes,
+semantic,semantic.v_shock_rate_by_weather,weather_condition,NVARCHAR(20),"Weather condition of the year: temperature state x moisture state, e.g. 'Hot & dry'",gold.fact_crop_year + dims,no,no,
+semantic,semantic.v_shock_rate_by_weather,temp_state,NVARCHAR(10),"Cool / Normal / Hot: ERA5 temperature z <= -1, between, >= +1 (vs the previous 30 years)",gold.fact_crop_year + dims,no,no,
+semantic,semantic.v_shock_rate_by_weather,moisture_state,NVARCHAR(10),"Dry / Normal / Wet: precipitation z <= -1, between, >= +1 (vs the previous 30 years)",gold.fact_crop_year + dims,no,no,
+semantic,semantic.v_shock_rate_by_weather,crop_group,NVARCHAR(30),"Cereals, Roots & Tubers, Oilseeds or Starchy Fruits",gold star schema,no,no,
+semantic,semantic.v_shock_rate_by_weather,crop_years,INT,Number of crop-years (metric crop_year_count),gold star schema,no,yes,
+semantic,semantic.v_shock_rate_by_weather,shocks,INT,Number of shocks (metric shock_count),gold star schema,no,yes,
+semantic,semantic.v_shock_rate_by_weather,shock_rate_pct,FLOAT,Shock rate in % (metric shock_rate_pct),gold star schema,no,yes,
+semantic,semantic.v_shock_rate_by_weather,avg_precip_anomaly_pct,FLOAT,Mean precipitation anomaly vs 1961-1990 (%),gold.fact_crop_year,no,yes,
+semantic,semantic.v_shock_rate_by_weather,avg_temp_anomaly_c,FLOAT,Mean ERA5 temperature anomaly vs 1961-1990 (deg C),gold.fact_crop_year,no,yes,
+semantic,semantic.v_shock_rate_by_weather,avg_humidity_anomaly_pp,FLOAT,Mean humidity anomaly vs 1961-1990 (percentage points),gold.fact_crop_year,no,yes,
 semantic,semantic.v_shock_rate_by_year,year,INT,Calendar year,gold star schema,no,no,
 semantic,semantic.v_shock_rate_by_year,decade,NVARCHAR(10),"Decade label, e.g. 1990s",gold star schema,no,no,
 semantic,semantic.v_shock_rate_by_year,crop_years,INT,Number of crop-years (metric crop_year_count),gold star schema,no,yes,

@@ -40,6 +40,7 @@
         "docs/CODESPACES.md",
         "docs/PROJECT_SPEC.md",
         "docs/data_source_register.csv",
+        "sql/00_reference.sql",
         "sql/01_bronze.sql",
         "docs/bronze_report.pdf",
         "sql/02_silver.sql",

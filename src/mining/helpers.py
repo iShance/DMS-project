@@ -33,11 +33,21 @@ CLIMATE = ["rain_dev_pct", "temp_anomaly_c", "pesticide_intensity"]
 CONTEXT = ["rainfall_mm"]
 HISTORY = ["prev_yield_dev_pct", "prev_is_shock"]
 CATEGORICAL = ["crop_name", "region"]
+# The weather sources (World Bank CCKP ERA5 country averages, NASA POWER at the
+# capital): annual values of the same calendar year as the harvest.
+WEATHER = ["era5_temp_anomaly_c", "era5_temp_z", "humidity_anomaly_pp", "precip_anomaly_pct",
+           "precip_z", "temp_max_c", "temp_min_c", "wind_speed_ms", "wind_speed_max_ms"]
+WEATHER_CATEGORICAL = ["weather_condition"]
+ALL_CATEGORICAL = CATEGORICAL + WEATHER_CATEGORICAL
 
+# A-C reproduce the original study; D and E add the weather sources on top of
+# A (climate only) and C (full), so their gain is the value of the new data.
 FEATURE_SETS = {
     "A. Climate only": (CLIMATE, []),
     "B. + crop, region, rainfall level": (CLIMATE + CONTEXT, CATEGORICAL),
     "C. + last year's yield (full)": (CLIMATE + CONTEXT + HISTORY, CATEGORICAL),
+    "D. Climate + weather data": (CLIMATE + WEATHER, WEATHER_CATEGORICAL),
+    "E. Full + weather data": (CLIMATE + CONTEXT + HISTORY + WEATHER, ALL_CATEGORICAL),
 }
 
 
@@ -175,7 +185,7 @@ def tree_rules(tree_pipeline: Pipeline, X: pd.DataFrame, y) -> pd.DataFrame:
     def describe(bounds: dict[str, list]) -> str:
         parts, cats = [], {}
         for f, (lo, hi) in bounds.items():
-            cat = next((c for c in CATEGORICAL if f.startswith(c + "_")), None)
+            cat = next((c for c in ALL_CATEGORICAL if f.startswith(c + "_")), None)
             if cat:  # one-hot column: > 0.5 means "is", <= 0.5 means "is not"
                 level = f[len(cat) + 1:]
                 cats.setdefault(cat, {"is": [], "not": []})["is" if lo >= 0.5 else "not"].append(level)
@@ -226,7 +236,8 @@ def transactions(df: pd.DataFrame) -> pd.DataFrame:
     """One-hot item table for Apriori / FP-growth (one transaction per crop-year).
 
     Bins use fixed, interpretable cut points; pesticide intensity uses tertiles
-    of the whole dataset (low / medium / high use).
+    of the whole dataset (low / medium / high use). The weather condition (ERA5
+    temperature and precipitation against the previous 30 years) enters as is.
     """
     items = pd.DataFrame(index=df.index)
     items["temp"] = "temp=" + _cut(df.temp_anomaly_c, [0.0, 0.5, 1.0],
@@ -241,5 +252,6 @@ def transactions(df: pd.DataFrame) -> pd.DataFrame:
     items["history"] = "last_year=" + np.select([prev == 1, prev == 0], ["shock", "no-shock"], "unknown")
     items["crop"] = "crop_group=" + df.crop_group.astype(str)
     items["region"] = "region=" + df.region.astype(str)
+    items["weather"] = "weather=" + df.weather_condition.astype(str)
     items["label"] = np.where(df.is_shock == 1, "SHOCK", "NO_SHOCK")
     return pd.get_dummies(items, prefix="", prefix_sep="").astype(bool)

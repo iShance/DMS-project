@@ -4,13 +4,13 @@ SQL -> Python -> SQL:
   1. read the documented feature view gold.features_shock
   2. fit the baseline and the improved model with the protocol of
      src.mining.helpers (train 1990-2007 with forward-chaining CV, threshold from
-     the CV predictions, test 2008-2013), using the full feature set C
+     the CV predictions, test 2008-2013), using feature set E (full + weather)
   3. write one row per model to ml.model_run and the test-year predictions to
      ml.shock_prediction, all tagged with model_name, model_version, run_id
      and generated_at
 
-The improved model is the one with the best CV ROC-AUC in notebook 02
-(Bagging), so its test metrics equal that row of
+The improved model is the model and feature set with the best CV ROC-AUC in
+notebook 02 (Bagging on feature set E), so its test metrics equal that row of
 reports/tables/classification_results.csv.
 
 Run from the project root:
@@ -29,9 +29,9 @@ import pandas as pd
 from src import config as cfg
 from src.mining import helpers as mn
 
-MODEL_VERSION = "1.0"
+MODEL_VERSION = "2.0"   # 2.0: feature set E, with the weather sources
 FEATURE_VIEW = "gold.features_shock"
-FEATURE_SET = "C. + last year's yield (full)"
+FEATURE_SET = "E. Full + weather data"
 IMPROVED_MODEL = "Bagging"
 BASELINE_MODEL = "Last-year label rule"
 KEYS = ["country_key", "crop_key", "year_key"]
@@ -49,10 +49,13 @@ def load_features_csv() -> pd.DataFrame:
     fact = pd.read_csv(cfg.GOLD_DIR / "fact_crop_year.csv")
     country = pd.read_csv(cfg.GOLD_DIR / "dim_country.csv")[["country_key", "country_name", "region"]]
     crop = pd.read_csv(cfg.GOLD_DIR / "dim_crop.csv")[["crop_key", "crop_name"]]
-    df = fact.merge(country, on="country_key").merge(crop, on="crop_key")
+    weather = pd.read_csv(cfg.GOLD_DIR / "dim_weather_condition.csv")[
+        ["weather_condition_key", "weather_condition"]]
+    df = (fact.merge(country, on="country_key").merge(crop, on="crop_key")
+              .merge(weather, on="weather_condition_key", how="left"))
     df["year"] = df.year_key
     cols = KEYS + ["country_name", "crop_name", "region", "year"] + \
-        mn.CLIMATE + mn.CONTEXT + mn.HISTORY + [mn.TARGET]
+        mn.CLIMATE + mn.CONTEXT + mn.HISTORY + mn.WEATHER + mn.WEATHER_CATEGORICAL + [mn.TARGET]
     return df[cols].sort_values(SORT).reset_index(drop=True)
 
 
