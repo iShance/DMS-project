@@ -45,15 +45,13 @@ UNION ALL SELECT 'ref.country_alias' FROM ref.country_alias WHERE source_file IS
 UNION ALL SELECT 'bronze.fao_yield' FROM bronze.fao_yield WHERE source_file IS NULL
 UNION ALL SELECT 'bronze.wb_rainfall' FROM bronze.wb_rainfall WHERE source_file IS NULL
 UNION ALL SELECT 'bronze.wb_temperature' FROM bronze.wb_temperature WHERE source_file IS NULL
-UNION ALL SELECT 'bronze.fao_pesticides' FROM bronze.fao_pesticides WHERE source_file IS NULL
-UNION ALL SELECT 'bronze.wb_climate' FROM bronze.wb_climate WHERE source_file IS NULL
-UNION ALL SELECT 'bronze.nasa_power' FROM bronze.nasa_power WHERE source_file IS NULL;
+UNION ALL SELECT 'bronze.fao_pesticides' FROM bronze.fao_pesticides WHERE source_file IS NULL;
 
 -- check: raw_rows_equal_kept_rows_plus_rejects
 -- Every ref and Bronze row is either kept in Silver or written to
 -- silver.reject_log. Kept rows: rainfall counts observed cells (not imputed
--- ones), temperature counts the city records that were averaged, the two
--- weather sources count the values filled in after pivoting (one per raw row).
+-- ones), temperature counts the city records that were averaged plus the
+-- weather-only rows.
 WITH counts AS (
               SELECT 'ref.country' AS source_table,
                      (SELECT COUNT(*) FROM ref.country) AS raw_rows,
@@ -65,16 +63,9 @@ WITH counts AS (
     UNION ALL SELECT 'bronze.wb_rainfall', (SELECT COUNT(*) FROM bronze.wb_rainfall),
                      (SELECT COUNT(*) FROM silver.wb_rainfall WHERE is_imputed = 0)
     UNION ALL SELECT 'bronze.wb_temperature', (SELECT COUNT(*) FROM bronze.wb_temperature),
-                     (SELECT SUM(n_records) FROM silver.wb_temperature)
+                     (SELECT SUM(n_records + n_weather_rows) FROM silver.wb_temperature)
     UNION ALL SELECT 'bronze.fao_pesticides', (SELECT COUNT(*) FROM bronze.fao_pesticides),
                      (SELECT COUNT(*) FROM silver.fao_pesticides)
-    UNION ALL SELECT 'bronze.wb_climate', (SELECT COUNT(*) FROM bronze.wb_climate),
-                     (SELECT COUNT(temp_c) + COUNT(humidity_pct) + COUNT(precip_mm)
-                      FROM silver.wb_climate)
-    UNION ALL SELECT 'bronze.nasa_power', (SELECT COUNT(*) FROM bronze.nasa_power),
-                     (SELECT COUNT(temp_max_c) + COUNT(temp_min_c) + COUNT(wind_speed_ms)
-                             + COUNT(wind_speed_max_ms)
-                      FROM silver.nasa_power)
 )
 SELECT c.source_table, c.raw_rows, c.kept_rows, r.rejected_rows
 FROM counts c
@@ -83,7 +74,7 @@ CROSS APPLY (SELECT COUNT(*) AS rejected_rows FROM silver.reject_log l
 WHERE c.raw_rows <> c.kept_rows + r.rejected_rows;
 
 -- check: country_iso3_unique
--- The weather sources are matched on ISO3, so it must identify one country
+-- The weather columns are matched on ISO3, so it must identify one country
 SELECT iso3, COUNT(*) AS n
 FROM silver.country
 GROUP BY iso3
@@ -117,21 +108,19 @@ GROUP BY country_name
 HAVING COUNT(*) <> 2017 - 1985 + 1;
 
 -- check: climate_series_without_gaps
--- The moving 30-year normal in Gold counts rows, so every climate series must
+-- The moving 30-year normal in Silver counts rows, so every ERA5 series must
 -- be a run of consecutive years
 SELECT country_name, MIN(year) AS first_year, MAX(year) AS last_year, COUNT(*) AS years
-FROM silver.wb_climate
+FROM silver.wb_temperature
+WHERE era5_temp_c IS NOT NULL
 GROUP BY country_name
 HAVING COUNT(*) <> MAX(year) - MIN(year) + 1;
 
 -- check: weather_in_physical_range
-SELECT 'wb_climate' AS source, country_name, year
-FROM silver.wb_climate
-WHERE humidity_pct NOT BETWEEN 0 AND 100 OR precip_mm < 0 OR temp_c NOT BETWEEN -60 AND 60
-UNION ALL
-SELECT 'nasa_power', country_name, year
-FROM silver.nasa_power
-WHERE wind_speed_ms < 0 OR wind_speed_max_ms < wind_speed_ms OR temp_min_c > temp_max_c;
+SELECT country_name, year
+FROM silver.wb_temperature
+WHERE humidity_pct NOT BETWEEN 0 AND 100 OR precip_mm < 0 OR era5_temp_c NOT BETWEEN -60 AND 60
+   OR wind_speed_ms < 0 OR wind_speed_max_ms < wind_speed_ms OR temp_min_c > temp_max_c;
 
 -- ===========================================================================
 -- Gold: expect 0 rows
@@ -159,7 +148,7 @@ WHERE c.country_key IS NULL OR cr.crop_key IS NULL OR y.year_key IS NULL
 SELECT * FROM gold.fact_crop_year WHERE climate_band_key IS NULL;
 
 -- check: fact_weather_complete
--- The weather sources are LEFT JOINed: prove that no crop-year lacks them
+-- The weather features are LEFT JOINed: prove that no crop-year lacks them
 SELECT country_key, crop_key, year_key
 FROM gold.fact_crop_year
 WHERE weather_condition_key IS NULL
@@ -170,14 +159,23 @@ WHERE weather_condition_key IS NULL
    OR wind_speed_ms IS NULL OR wind_speed_max_ms IS NULL;
 
 -- check: weather_condition_matches_rule
--- The condition agrees with the two z-scores (threshold 1 standard deviation)
-SELECT f.country_key, f.crop_key, f.year_key, f.era5_temp_z, f.precip_z, w.weather_condition
+-- The condition agrees with the two z-scores (threshold 1 standard deviation), and
+-- the raw file, Silver and Gold use the same label for the same country-year
+SELECT c.country_name, f.year_key, f.era5_temp_z, f.precip_z, w.weather_condition
 FROM gold.fact_crop_year f
+JOIN gold.dim_country c ON c.country_key = f.country_key
+JOIN silver.wb_temperature t ON t.country_name = c.country_name AND t.year = f.year_key
 JOIN gold.dim_weather_condition w ON w.weather_condition_key = f.weather_condition_key
 WHERE w.temp_state <> CASE WHEN f.era5_temp_z >= 1 THEN 'Hot'
                            WHEN f.era5_temp_z <= -1 THEN 'Cool' ELSE 'Normal' END
    OR w.moisture_state <> CASE WHEN f.precip_z <= -1 THEN 'Dry'
-                               WHEN f.precip_z >= 1 THEN 'Wet' ELSE 'Normal' END;
+                               WHEN f.precip_z >= 1 THEN 'Wet' ELSE 'Normal' END
+   OR ISNULL(t.weather_condition, '') <> w.weather_condition
+UNION ALL
+SELECT t.country_name, t.year, t.era5_temp_z, t.precip_z, b.weather_condition
+FROM bronze.wb_temperature b
+JOIN silver.wb_temperature t ON t.iso3 = b.iso3 AND t.year = TRY_CAST(b.year AS INT)
+WHERE ISNULL(TRIM(b.weather_condition), '') <> ISNULL(t.weather_condition, '');
 
 -- check: label_matches_threshold
 -- Label consistent with the deviation (threshold -15 %)
@@ -189,6 +187,30 @@ WHERE (is_shock = 1 AND yield_dev_pct > -15)
 -- check: feature_view_covers_fact
 SELECT 'row count differs' AS problem
 WHERE (SELECT COUNT(*) FROM gold.features_shock) <> (SELECT COUNT(*) FROM gold.fact_crop_year);
+
+-- ===========================================================================
+-- ml: expect 0 rows (also when nothing has been scored yet)
+-- ===========================================================================
+
+-- check: predictions_match_gold
+-- Predictions are stored with Gold surrogate keys. If Gold was reloaded from other
+-- data, the keys can point to other rows: then the latest run's predictions have no
+-- fact row, or no longer reproduce the metrics stored with the run. Re-run
+-- python -m src.mining.score
+SELECT r.run_id, r.model_name
+FROM ml.model_run r
+CROSS APPLY (SELECT COUNT(*) AS n, COUNT(f.country_key) AS matched,
+                    SUM(CASE WHEN p.predicted_shock = 1 AND f.is_shock = 1 THEN 1E0 ELSE 0E0 END) AS hits,
+                    SUM(CASE WHEN f.is_shock = 1 THEN 1E0 ELSE 0E0 END) AS shocks,
+                    SUM(CASE WHEN p.predicted_shock = 1 THEN 1E0 ELSE 0E0 END) AS alarms
+             FROM ml.shock_prediction p
+             LEFT JOIN gold.fact_crop_year f ON f.country_key = p.country_key
+                  AND f.crop_key = p.crop_key AND f.year_key = p.year_key
+             WHERE p.run_id = r.run_id AND p.model_name = r.model_name) x
+WHERE r.generated_at = (SELECT MAX(generated_at) FROM ml.model_run)
+  AND (x.n <> x.matched
+       OR ABS(x.hits / NULLIF(x.shocks, 0) - r.test_recall) > 1e-9
+       OR ABS(x.hits / NULLIF(x.alarms, 0) - r.test_precision) > 1e-9);
 
 -- ===========================================================================
 -- Audit: expect 0 rows

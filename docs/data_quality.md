@@ -1,6 +1,6 @@
 # Data quality findings
 
-Everything below was found while profiling the six source files (`src/quality/checks.sql` and
+Everything below was found while profiling the source files (`src/quality/checks.sql` and
 notebook 01 reproduce the numbers). These findings belong in the limitations section of the paper.
 
 ## 1. The rainfall file is a static long-term average (critical)
@@ -16,14 +16,18 @@ Rainfall still works as a static aridity attribute (`rainfall_mm`, rain band of 
 and that version is informative: semi-arid countries have 17.2 % shocks against 6.9 % in very humid ones.
 
 **Fixed with a new source.** ERA5 precipitation from the World Bank Climate Change Knowledge Portal
-(`data/raw/climate_era5.csv`, section 9) is a real annual series: 73 distinct values per country, a level
+(`data/source/climate_era5.csv`, section 9) is a real annual series: 73 distinct values per country, a level
 that agrees with the Kaggle file (correlation 0.89), and an anomaly beyond ±5 % in 71 % of Gold rows. The
 models and rules use it (`precip_anomaly_pct`, `precip_z`, the weather condition); `rain_dev_pct` is kept
 only so the original feature sets reproduce.
 
+**The normal of `rain_dev_pct` is the mean of 1985-2017**, so it includes years after the predicted one. It is harmless
+because the file is static: `rain_dev_pct` is one constant per country in 1990-2013 (0 except +0.2 % for Argentina and
+−2.5 % for India, checked), so it carries no information about any particular year.
+
 ## 2. Temperature has many records per country-year
 
-`temp.csv` has 71,311 rows but only 27,479 country-years: up to 52 records for one country-year
+The Kaggle `temp.csv` (`data/source/temp.csv`) has 71,311 rows but only 27,479 country-years: up to 52 records for one country-year
 (United States). The records look like city or station series (the file goes back to 1743). Silver averages
 them. The Kaggle file `yield_df.csv`, which many published notebooks use, joins without averaging, so its
 rows are duplicated. The record count per country-year also changes over time, which adds noise to the
@@ -95,14 +99,15 @@ checks that the two match row for row.
 | `bronze.fao_yield` | missing or zero yield (FAO missing record) | 8 |
 | `bronze.wb_rainfall` | missing or non-numeric rainfall (blank or `..`) | 780 |
 | `bronze.wb_temperature` | missing or non-numeric temperature | 2,547 |
-| `bronze.wb_climate` | ISO3 code not in the country reference (aggregate or territory) | 9,198 |
-| pesticides, NASA POWER, country reference, aliases | – | 0 |
-| **total** | | **12,981** |
+| `bronze.wb_temperature` | weather-only row: ISO3 code not in the country reference (aggregate or territory) | 3,066 |
+| pesticides, weather cells, country reference, aliases | – | 0 |
+| **total** | | **6,849** |
 
 The check `raw_rows_equal_kept_rows_plus_rejects` (`src/quality/checks.sql`) proves that no row
 is lost silently: for every source, raw rows = rows kept in Silver + rejected rows. For rainfall the
 kept rows are the observed (not imputed) cells; for temperature they are the city records that were
-averaged; for the two weather sources they are the values filled in after pivoting (one per raw row).
+averaged plus the weather-only rows. A bad weather cell would not reject its row; it is logged under
+`bronze.wb_temperature (weather cell)` (there are none).
 Every load also writes one row per table to `audit.load_log` (rows loaded, rows rejected, SUCCESS or
 FAILED).
 
@@ -112,6 +117,16 @@ the result as an empty string, while the pandas pipeline logged NULL, so on SQL 
 two reject logs disagreed on the 774 blank rainfall cells (the Codespaces build converts the files to LF
 first and never showed it). Every raw value is now `NULLIF(..., '')`, and the logs match on every platform.
 
+**Bug fixed (unknown counted as stable).** The association rules turned a missing pesticide change (all 610 crop-years of
+1990, which have no previous year) into "stable". It is now its own item, `pesticide_change=unknown`.
+
+**Bug fixed (half-loaded layer).** A load that failed halfway left truncated tables behind. Every load procedure now runs
+in one transaction and leaves the layer as it was.
+
+**Check added (stored predictions).** Predictions use Gold surrogate keys, which can change when Gold is reloaded from
+other data. `predictions_match_gold` recomputes the latest run's recall and precision from the stored predictions and
+fails when they no longer agree.
+
 **Check added (empty warehouse).** Every other check looks for bad rows, and an empty table has none, so
 an unloaded warehouse used to pass all of them. `every_table_is_loaded` fails when any ref, Bronze,
 Silver or Gold table is empty. Running a whole layer script in SSMS (for example `01_bronze.sql`) drops
@@ -120,13 +135,16 @@ and recreates its tables empty; each script now starts with that warning.
 ## 9. The weather sources (ERA5 country averages, NASA POWER)
 
 Added to measure the season's weather properly (temperature, humidity, precipitation, wind speed and a
-weather condition), mainly because the Kaggle rainfall is static (section 1).
+weather condition), mainly because the Kaggle rainfall is static (section 1). They are columns of the
+temperature table: `data/raw/temp.csv` merges the Kaggle `temp.csv` with the two weather downloads
+(all three in `data/source/`), so the same values sit on every city record of a country-year in Bronze and once per
+country-year in `silver.wb_temperature`.
 
 | check | result |
 |---|---|
-| coverage | all 119 Gold countries in both sources; every Gold crop-year has every weather value (check `fact_weather_complete`) |
+| coverage | all 119 Gold countries in both downloads; every Gold crop-year has every weather value (check `fact_weather_complete`) |
 | completeness | ERA5: 246 codes x 3 variables x 1950-2022, no gaps (check `climate_series_without_gaps`), no missing values; NASA: 191 capitals x 4 parameters x 1981-2016, no `-999` fill values |
-| codes outside the reference | 42 ERA5 codes are aggregates or territories (Aruba, Greenland, ...): 9,198 rows rejected in Silver |
+| codes outside the reference | 42 ERA5 codes are aggregates or territories (Aruba, Greenland, ...): 42 x 73 years = 3,066 rows rejected in Silver |
 | ERA5 vs Kaggle temperature | level correlation 0.94; year-to-year correlation within countries 0.84-0.87 |
 | ERA5 vs Kaggle rainfall level | correlation 0.89, but ERA5 changes every year |
 | NASA vs ERA5 | the highest temperature of the year is above the ERA5 annual mean in every country-year, the lowest below |
@@ -142,6 +160,9 @@ Known limits:
 * The portal's maximum and minimum temperature endpoints (`tasmax`, `tasmin`) returned the same values as
   the mean temperature, and its annual extremes (`txx`, `tnn`) were implausible (27 °C as Indonesia's
   hottest day), so they were not used; NASA provides the year's highest and lowest temperature instead.
+* **Humidity and wind speed are not from Kaggle.** The closest Kaggle dataset found (Global City Climate Panel
+  1981-2026, https://www.kaggle.com/datasets/zhenruiweng/a-climate-panel) covers 95 of the 119 Gold countries
+  (13,698 of 16,339 crop-years) and measures wind at 10 m, so using it would leave 24 countries empty.
 * **The weather condition is derived**, not observed: the year's ERA5 temperature and precipitation are
   compared with the mean and standard deviation of the country's previous 30 years, and |z| ≥ 1 counts as
   unusual. A fixed 1961-1990 normal was tried first and rejected: warming would make 84 % of the

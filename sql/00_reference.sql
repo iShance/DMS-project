@@ -22,7 +22,7 @@ Part 1: tables
 =============================================================================
 The two files in data/reference/ were written by the team to reconcile the
 sources. They are master data, not data sources, so they live in their own
-schema instead of Bronze (Bronze holds exactly the six source files).
+schema instead of Bronze (Bronze holds exactly the four source files).
 
     ref.country        <- data/reference/country_reference.csv
                           conformed country name, ISO3 code, World Bank region
@@ -104,7 +104,12 @@ BEGIN
     IF RIGHT(@data_path, 1) NOT IN ('\', '/')
         SET @data_path = @data_path + CASE WHEN CHARINDEX('/', @data_path) > 0 THEN '/' ELSE '\' END;
 
+    -- one transaction per load: if a step fails, the layer stays as it was before the call
+    -- (a caller that already opened a transaction keeps control of it)
+    DECLARE @own_tran BIT = CASE WHEN @@TRANCOUNT = 0 THEN 1 ELSE 0 END;
+
     BEGIN TRY
+        IF @own_tran = 1 BEGIN TRANSACTION;
         PRINT '================================================';
         PRINT 'Loading reference data from ' + @data_path;
         PRINT '================================================';
@@ -150,8 +155,11 @@ BEGIN
         END;
         CLOSE file_cursor;
         DEALLOCATE file_cursor;
+        IF @own_tran = 1 COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
+        IF @own_tran = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF XACT_STATE() <> -1   -- a doomed outer transaction cannot write the log row
         INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
                                     start_time, end_time, status, message)
         VALUES (@batch_id, 'ref.load_reference', ISNULL(@full_path, @data_path), ISNULL(@table, '(none)'),

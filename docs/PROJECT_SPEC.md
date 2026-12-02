@@ -8,7 +8,7 @@ Shocks*
 Food-security planners (national agriculture ministries, early-warning systems such as FEWS NET or
 FAO GIEWS, humanitarian agencies) usually see a harvest collapse only after it happens. AgriPulse asks
 whether a **yield shock**, a sharp drop in a country's crop yield against its own recent baseline, can
-be flagged in advance from the season's weather (rainfall and precipitation, temperature, humidity, wind
+be flagged early (in the season it happens) from the season's weather (rainfall and precipitation, temperature, humidity, wind
 speed, weather condition) and pesticide intensity, and which combinations of climate stress go with
 shocks. It supports two decisions: where to look first (which
 crops and regions are most shock-prone) and whether a given country-crop deserves an early alert this
@@ -16,7 +16,7 @@ year.
 
 ## Business questions
 
-1. **RQ1.** Can a yield shock be detected in advance from rainfall deviation, temperature anomaly and
+1. **RQ1.** Can a yield shock be detected early, in the season it happens, from rainfall deviation, temperature anomaly and
    pesticide intensity? How much do the weather data (humidity, precipitation, temperature extremes, wind),
    crop, region and last year's outcome add?
    (notebook 02, `ml.*`, `semantic.v_shock_detection`)
@@ -39,14 +39,13 @@ sensitive fields. Summary:
 |---|---|---|
 | FAO crop yield | country x crop x year, 1961-2016 | 56,717 |
 | World Bank rainfall | country x year, 1985-2017 | 6,727 |
-| temperature | city/station record x year | 71,311 |
+| temperature + weather (`raw/temp.csv`: Kaggle temperature; World Bank ERA5 temperature, humidity, precipitation; NASA POWER max/min temperature, wind speed) | city/station record x year, plus weather-only country-years | 80,501 |
 | FAO pesticide use | country x year, 1990-2016 | 4,349 |
-| World Bank CCKP climate (ERA5 country averages: temperature, humidity, precipitation) | country x variable x year, 1950-2022 | 53,874 |
-| NASA POWER weather at the capital (max/min temperature, wind speed) | country x parameter x year, 1981-2016 | 27,504 |
 | country reference + aliases (master data written by the team, schema `ref`, not sources) | country / source spelling | 210 + 41 |
 
-No source contains personal data. All six sources are static snapshots; the two weather files are
-downloaded by `python -m src.ingest.fetch_weather` (2026-11-29).
+No source contains personal data. All four sources are static snapshots. `raw/temp.csv` is merged by
+`python -m src.ingest.build_temp_weather` from `data/source/`: `temp.csv` (Kaggle, 71,311 rows) and the two weather
+files downloaded by `python -m src.ingest.fetch_weather` on 2026-11-29 (53,874 and 27,504 rows).
 
 ## Target entities
 
@@ -58,14 +57,15 @@ label, weather and input features.
 
 - **ref** (`sql/00_reference.sql`): the two master-data files written by the team (country list, name
   aliases), NVARCHAR plus provenance. They are not sources, so they are kept out of Bronze.
-- **Bronze** (`sql/01_bronze.sql`): exact copy of each of the **six source files** (six tables), every
+- **Bronze** (`sql/01_bronze.sql`): exact copy of each of the **four source files** (four tables), every
   column NVARCHAR, plus provenance (`source_file`, `ingested_at`). No cleaning.
 - **Silver** (`sql/02_silver.sql`): typed, trimmed, country names conformed, de-duplicated; rainfall grid
-  completed; the two weather sources matched on ISO3 and pivoted long -> wide. Every row not kept is
+  completed; temperature records averaged, humidity, wind speed and the other weather columns attached and
+  the weather condition derived (`silver.wb_temperature`). Every row not kept is
   written to `silver.reject_log` with its reason.
 - **Gold** (`sql/03_gold.sql`, `sql/05_feature_views.sql`): star schema. **Grain of `gold.fact_crop_year`: one row per country x crop
-  x year, 1990-2013**, kept only when the shock label and the four original sources exist; the weather
-  sources are attached by LEFT JOIN and cover every row. Dimensions `dim_country`, `dim_crop`,
+  x year, 1990-2013**, kept only when the shock label and the four sources exist; the weather
+  features are attached by LEFT JOIN and cover every row. Dimensions `dim_country`, `dim_crop`,
   `dim_year`, `dim_climate_band`, `dim_weather_condition`. Feature view `gold.features_shock`, flat view
   `gold.vw_ml_dataset`.
 - **Semantic** (`sql/04_semantic.sql`, `semantic/metrics.yml`): nine metrics, each with name, label, definition,
@@ -85,12 +85,12 @@ that both give identical results.
 | key reconciliation across sources | 41 country-name aliases map every source spelling to one conformed name | `country_aliases.csv`, `silver.country_alias` |
 | double counting | FAO "China" aggregate (area 351) rejected | `silver.load_silver` |
 | type and category normalisation | TRY_CAST of text, crop groups, climate bands | Silver, Gold |
-| time alignment | analysis window 1990-2013 where the four Kaggle sources overlap (the weather sources cover it fully); yield history from 1961 for the baseline; series densified to calendar years before LAG / moving windows | `gold.load_gold` |
+| time alignment | analysis window 1990-2013 where the four sources overlap (the weather columns cover it fully); yield history from 1961 for the baseline; series densified to calendar years before LAG / moving windows | `gold.load_gold` |
 | duplicates | one row per country x crop x year (lowest FAO area code wins); city temperature records averaged | Silver |
 | missing values | rainfall gaps imputed with the country mean and flagged; zero yields treated as missing; rejected rows logged | Silver, `docs/data_quality.md` |
 | provenance | `source_file`, `ingested_at` in ref and Bronze; `audit.load_log` per load | ref, Bronze, audit |
-| keys from a different system | the weather sources use ISO3 codes, matched through the country reference; 42 aggregate or territory codes rejected | `silver.load_silver` |
-| long vs wide layout | the weather files have one row per country x variable x year; pivoted to one row per country-year with conditional aggregation | `silver.load_silver` |
+| keys from a different system | the weather downloads use ISO3 codes, matched through the country reference; 42 aggregate or territory codes rejected | `src/ingest/build_temp_weather.py`, `silver.load_silver` |
+| long vs wide layout | the weather files have one row per country x variable x year; pivoted to one row per country-year | `src/ingest/build_temp_weather.py` |
 | spatial support | ERA5 values are country averages, NASA values are at the capital city; documented per column | `docs/data_quality.md` §9 |
 | trend drift | weather condition against a moving 30-year normal, not a fixed one | `gold.load_gold` |
 
@@ -129,7 +129,7 @@ that both give identical results.
 
 | type | tests |
 |---|---|
-| schema and type | Bronze holds exactly the six sources and keeps the CSV columns; data dictionary generated from the live schema (`python -m src.quality.data_dictionary`) |
+| schema and type | Bronze holds exactly the four sources and keeps the CSV columns; data dictionary generated from the live schema (`python -m src.quality.data_dictionary`) |
 | uniqueness | Silver natural keys, Gold fact grain |
 | referential integrity | fact keys exist in every dimension; yield countries in the reference |
 | accepted ranges | yields > 0, temperatures -30..45 °C, humidity 0-100 %, precipitation and wind ≥ 0, baseline 3-5 years, 0/1 flags |

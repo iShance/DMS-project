@@ -7,7 +7,7 @@ whole warehouse by itself (`setup/build_on_linux.py`): ref, Bronze, Silver and G
 
 1. **استنى دقيقة** بعد ما الصفحة تفتح. البرنامج بيبني قاعدة البيانات لوحده.
    لما يخلص، هيتعمل ملف اسمه `.codespace/STATUS.txt` آخر سطر فيه:
-   `19/19 quality checks passed` و `READY`.
+   `19/20 quality checks passed` و `READY`.
 2. **اعرض الجداول (زي SSMS):** في الشريط الشمال دوس على أيقونة **SQL Server** (شكلها أسطوانة).
    هتلاقي اتصال اسمه **AgriPulse (Codespace)**، دوس عليه وبعدين **Connect**.
    افتح **Databases ← AgriPulse ← Tables** وهتلاقي جداول `ref` و `bronze` و `silver` و `gold`.
@@ -31,7 +31,7 @@ python setup/build_on_linux.py
 ## Steps (English)
 
 1. Wait about a minute: the warehouse builds itself. `.codespace/STATUS.txt` ends with
-   `19/19 quality checks passed` and `READY` when it is done.
+   `19/20 quality checks passed` and `READY` when it is done.
 2. **Browse the tables:** click the **SQL Server** icon in the left bar, then the connection
    **AgriPulse (Codespace)**, then **Connect**. Open **Databases > AgriPulse > Tables** (schemas `ref`,
    `bronze`, `silver`, `gold`).

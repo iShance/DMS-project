@@ -1,0 +1,68 @@
+﻿upstream,upstream_type,downstream,downstream_type,process,mechanism,evidence
+Kaggle: Crop Yield Prediction Dataset (patelris),external dataset,data/raw/yield.csv,file,manual download,copy,data_source_register.csv SRC-01
+Kaggle: Crop Yield Prediction Dataset (patelris),external dataset,data/raw/rainfall.csv,file,manual download,copy,data_source_register.csv SRC-02
+Kaggle: Crop Yield Prediction Dataset (patelris),external dataset,data/source/temp.csv,file,manual download,copy,data_source_register.csv SRC-03a
+Kaggle: Crop Yield Prediction Dataset (patelris),external dataset,data/raw/pesticides.csv,file,manual download,copy,data_source_register.csv SRC-04
+World Bank CCKP API (ERA5),external API,data/source/climate_era5.csv,file,src/ingest/fetch_weather.py,"HTTP GET, saved as CSV",SRC-03b
+NASA POWER API,external API,data/source/weather_nasa_power.csv,file,src/ingest/fetch_weather.py,"HTTP GET, saved as CSV",SRC-03c
+World Bank country API,external API,data/source/weather_nasa_power.csv,file,src/ingest/fetch_weather.py,capital coordinates,SRC-03c
+data/source/temp.csv,file,data/raw/temp.csv,file,src/ingest/build_temp_weather.py,"pivot long->wide, merge on ISO3 + year, copy as text",code; test_temp_file_is_the_merge_of_the_three_downloads
+data/source/climate_era5.csv,file,data/raw/temp.csv,file,src/ingest/build_temp_weather.py,"pivot long->wide, merge on ISO3 + year, copy as text",code; test_temp_file_is_the_merge_of_the_three_downloads
+data/source/weather_nasa_power.csv,file,data/raw/temp.csv,file,src/ingest/build_temp_weather.py,"pivot long->wide, merge on ISO3 + year, copy as text",code; test_temp_file_is_the_merge_of_the_three_downloads
+data/raw/yield.csv,file,bronze.fao_yield,table,bronze.load_bronze,"BULK INSERT through bronze.v_fao_yield_load + source_file, ingested_at",audit.load_log; sys.sql_expression_dependencies
+data/raw/rainfall.csv,file,bronze.wb_rainfall,table,bronze.load_bronze,"BULK INSERT through bronze.v_wb_rainfall_load + source_file, ingested_at",audit.load_log; sys.sql_expression_dependencies
+data/raw/temp.csv,file,bronze.wb_temperature,table,bronze.load_bronze,"BULK INSERT through bronze.v_wb_temperature_load + source_file, ingested_at",audit.load_log; sys.sql_expression_dependencies
+data/raw/pesticides.csv,file,bronze.fao_pesticides,table,bronze.load_bronze,"BULK INSERT through bronze.v_fao_pesticides_load + source_file, ingested_at",audit.load_log; sys.sql_expression_dependencies
+data/reference/country_reference.csv,file,ref.country,table,ref.load_reference,BULK INSERT through ref.v_country_load,audit.load_log; sys.sql_expression_dependencies
+data/reference/country_aliases.csv,file,ref.country_alias,table,ref.load_reference,BULK INSERT through ref.v_country_alias_load,audit.load_log; sys.sql_expression_dependencies
+ref.country,table,silver.country,table,silver.load_silver,"INSERT ... SELECT (typed, conformed, de-duplicated)",sys.sql_expression_dependencies; audit.load_log
+ref.country_alias,table,silver.country_alias,table,silver.load_silver,"INSERT ... SELECT (typed, conformed, de-duplicated)",sys.sql_expression_dependencies; audit.load_log
+bronze.fao_yield,table,silver.fao_yield,table,silver.load_silver,"INSERT ... SELECT (typed, conformed, de-duplicated)",sys.sql_expression_dependencies; audit.load_log
+bronze.wb_rainfall,table,silver.wb_rainfall,table,silver.load_silver,"INSERT ... SELECT (typed, conformed, de-duplicated)",sys.sql_expression_dependencies; audit.load_log
+bronze.wb_temperature,table,silver.wb_temperature,table,silver.load_silver,"INSERT ... SELECT (typed, conformed, de-duplicated)",sys.sql_expression_dependencies; audit.load_log
+bronze.fao_pesticides,table,silver.fao_pesticides,table,silver.load_silver,"INSERT ... SELECT (typed, conformed, de-duplicated)",sys.sql_expression_dependencies; audit.load_log
+bronze.fao_yield,table,silver.reject_log,table,silver.load_silver,"rows that fail a rule, with reason",silver.reject_log.source_table
+bronze.wb_rainfall,table,silver.reject_log,table,silver.load_silver,"rows that fail a rule, with reason",silver.reject_log.source_table
+bronze.wb_temperature,table,silver.reject_log,table,silver.load_silver,"rows that fail a rule, with reason",silver.reject_log.source_table
+ref.country,table,silver.reject_log,table,silver.load_silver,"rows that fail a rule, with reason",silver.reject_log.source_table
+ref.country_alias,table,silver.reject_log,table,silver.load_silver,"rows that fail a rule, with reason",silver.reject_log.source_table
+silver.fao_yield,table,gold.fact_crop_year,table,gold.load_gold,temp tables + INNER JOIN (+ LEFT JOIN weather),sys.sql_expression_dependencies; audit.load_log
+silver.wb_rainfall,table,gold.fact_crop_year,table,gold.load_gold,temp tables + INNER JOIN (+ LEFT JOIN weather),sys.sql_expression_dependencies; audit.load_log
+silver.wb_temperature,table,gold.fact_crop_year,table,gold.load_gold,temp tables + INNER JOIN (+ LEFT JOIN weather),sys.sql_expression_dependencies; audit.load_log
+silver.fao_pesticides,table,gold.fact_crop_year,table,gold.load_gold,temp tables + INNER JOIN (+ LEFT JOIN weather),sys.sql_expression_dependencies; audit.load_log
+silver.country,table,gold.fact_crop_year,table,gold.load_gold,temp tables + INNER JOIN (+ LEFT JOIN weather),sys.sql_expression_dependencies; audit.load_log
+silver.country,table,gold.dim_country,table,gold.load_gold,INSERT ... SELECT + normals,catalog
+silver.wb_temperature,table,gold.dim_country,table,gold.load_gold,temp_normal_c,catalog
+silver.wb_rainfall,table,gold.dim_country,table,gold.load_gold,rainfall_normal_mm,catalog
+silver.fao_yield,table,gold.dim_crop,table,gold.load_gold,DISTINCT crops in the fact,catalog
+(procedure parameters),definition,gold.dim_year,table,gold.load_gold,generated calendar,code
+(VALUES list),definition,gold.dim_climate_band,table,gold.load_gold,static bands,code
+(VALUES list),definition,gold.dim_weather_condition,table,gold.load_gold,static conditions,code
+gold.fact_crop_year,table,gold.vw_ml_dataset,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_country,table,gold.vw_ml_dataset,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_crop,table,gold.vw_ml_dataset,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_year,table,gold.vw_ml_dataset,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_climate_band,table,gold.vw_ml_dataset,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_weather_condition,table,gold.vw_ml_dataset,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.fact_crop_year,table,gold.features_shock,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_country,table,gold.features_shock,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_crop,table,gold.features_shock,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.dim_weather_condition,table,gold.features_shock,view,(view),JOIN fact to dimensions,sys.sql_expression_dependencies
+gold.fact_crop_year,table,semantic.v_shock_rate_by_crop_region,view,(view),aggregation,sys.sql_expression_dependencies
+gold.dim_country,table,semantic.v_shock_rate_by_crop_region,view,(view),aggregation,sys.sql_expression_dependencies
+gold.dim_crop,table,semantic.v_shock_rate_by_crop_region,view,(view),aggregation,sys.sql_expression_dependencies
+gold.fact_crop_year,table,semantic.v_shock_rate_by_climate,view,(view),aggregation,sys.sql_expression_dependencies
+gold.dim_climate_band,table,semantic.v_shock_rate_by_climate,view,(view),aggregation,sys.sql_expression_dependencies
+gold.fact_crop_year,table,semantic.v_shock_rate_by_weather,view,(view),aggregation,sys.sql_expression_dependencies
+gold.dim_weather_condition,table,semantic.v_shock_rate_by_weather,view,(view),aggregation,sys.sql_expression_dependencies
+gold.dim_crop,table,semantic.v_shock_rate_by_weather,view,(view),aggregation,sys.sql_expression_dependencies
+gold.fact_crop_year,table,semantic.v_shock_rate_by_year,view,(view),aggregation,sys.sql_expression_dependencies
+gold.dim_year,table,semantic.v_shock_rate_by_year,view,(view),aggregation,sys.sql_expression_dependencies
+gold.fact_crop_year,table,semantic.v_shock_detection,view,(view),aggregation,sys.sql_expression_dependencies
+ml.model_run,table,semantic.v_shock_detection,view,(view),aggregation,sys.sql_expression_dependencies
+ml.shock_prediction,table,semantic.v_shock_detection,view,(view),aggregation,sys.sql_expression_dependencies
+semantic/metrics.yml,file,semantic.metric_catalog,table,src.semantic.sync_metrics,definitions + metric value (Gold) + validation value (Silver),code; test_metrics_yaml.py
+gold.features_shock,view,ml.model_run,table,src.mining.score,"train + evaluate, one row per model and run",code; check predictions_match_gold
+gold.features_shock,view,ml.shock_prediction,table,src.mining.score,score the test years 2008-2013,code; check predictions_match_gold
+data/raw/*.csv + data/reference/*.csv,files,data/exports/*.csv,files,src.ingest.pipeline (pandas mirror),same Bronze/Silver/Gold rules in pandas,src.mining.data.compare_with_sql; tests/test_sql.py
+data/exports/ml_dataset.csv or gold.vw_ml_dataset,file / view,"notebooks 01-03, reports/",analysis,src.mining.data.load_ml_dataset,read,code

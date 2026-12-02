@@ -139,7 +139,7 @@ SELECT
     SUM(CAST(f.is_shock AS INT))                                   AS shocks,
     100.0 * AVG(CAST(f.is_shock AS FLOAT))                         AS shock_rate_pct,
     AVG(f.temp_anomaly_c)                                          AS avg_temp_anomaly_c,
-    100.0 * AVG(CAST(CASE WHEN f.temp_anomaly_c > 1 THEN 1 ELSE 0 END AS FLOAT)) AS hot_year_share_pct
+    100.0 * AVG(CAST(CASE WHEN f.temp_anomaly_c > 1 THEN 1 ELSE 0 END AS FLOAT)) AS anomaly_above_1c_pct
 FROM gold.fact_crop_year f
 JOIN gold.dim_year y ON y.year_key = f.year_key
 GROUP BY y.year, y.decade;

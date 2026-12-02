@@ -50,8 +50,8 @@ def test_audit_log_row_counts_match_the_tables(engine):
         FROM (SELECT target_table, rows_loaded,
                      ROW_NUMBER() OVER (PARTITION BY target_table ORDER BY load_id DESC) AS rn
               FROM audit.load_log WHERE status = 'SUCCESS') l
-        WHERE rn = 1""", engine)
-    assert len(latest) == 22  # 2 ref + 6 Bronze + 8 Silver + 6 Gold tables
+        WHERE rn = 1 AND OBJECT_ID(target_table) IS NOT NULL  -- not tables merged into another since""", engine)
+    assert len(latest) == 18  # 2 ref + 4 Bronze + 6 Silver + 6 Gold tables
     with engine.connect() as con:
         for t in latest.itertuples():
             actual = con.exec_driver_sql(f"SELECT COUNT(*) FROM {t.target_table}").scalar()

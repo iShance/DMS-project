@@ -6,11 +6,11 @@
  data/reference/*.csv ──► REF (master data written by the team)   ref.load_reference
                           country  country_alias (NVARCHAR + provenance)
  data/raw/*.csv ──┐
-                  ▼   (src/ingest/fetch_weather.py downloads the two weather files)
- ┌──────────────── BRONZE (six sources, raw, NVARCHAR) ───┐
- │ fao_yield  wb_rainfall  wb_temperature  fao_pesticides │  bronze.load_bronze
- │ wb_climate (ERA5 country averages: tas, hurs, pr)      │  TRUNCATE + BULK INSERT
- │ nasa_power (capital city: T2M_MAX/MIN, WS2M/_MAX)      │  through bronze.v_*_load
+                  ▼   (raw/temp.csv: built from data/source by src/ingest/build_temp_weather.py)
+ ┌──────────────── BRONZE (four sources, raw, NVARCHAR) ──┐
+ │ fao_yield  wb_rainfall  fao_pesticides                 │  bronze.load_bronze
+ │ wb_temperature (temperature + humidity, wind speed,    │  TRUNCATE + BULK INSERT
+ │                 precipitation, max/min temperature)    │  through bronze.v_*_load
  │ + source_file, ingested_at (provenance)                │
  └────────────────────────────────────────────────────────┘
                          ▼
@@ -18,10 +18,9 @@
  │ country  country_alias      (from ref)                 │  silver.load_silver
  │ fao_yield       country x crop x year                  │  trim, TRY_CAST, conform
  │ wb_rainfall     country x year (complete 1985-2017)    │  names, de-duplicate,
- │ wb_temperature  country x year (city records averaged) │  impute rainfall gaps,
- │ fao_pesticides  country x year                         │  pivot the weather
- │ wb_climate      country x year (long -> wide)          │  sources long -> wide
- │ nasa_power      country x year (long -> wide)          │
+ │ wb_temperature  country x year (city records averaged, │  impute rainfall gaps,
+ │                 weather attached, weather condition)   │  derive the weather
+ │ fao_pesticides  country x year                         │  condition
  │ reject_log      every ref/Bronze row not kept + reason │
  └────────────────────────────────────────────────────────┘
                          ▼
@@ -29,8 +28,8 @@
  │ dim_country  dim_crop  dim_year  dim_climate_band      │  gold.load_gold
  │ dim_weather_condition                                  │  LAG / moving-window
  │ fact_crop_year   country x crop x year, 1990-2013      │  features, shock label,
- │ vw_ml_dataset    flat view for EDA and mining          │  weather anomalies and
- │ features_shock   feature view read by the model        │  condition
+ │ vw_ml_dataset    flat view for EDA and mining          │  weather anomalies
+ │ features_shock   feature view read by the model        │
  └────────────────────────────────────────────────────────┘
           ▼                                    ▼
  ┌──── SEMANTIC ───────────────┐     notebooks/01-03 (EDA, OLAP, classification,
@@ -57,7 +56,12 @@ The same rules are implemented twice:
 
 ## ref and Bronze
 
-**Bronze holds exactly the six source files**, one table each. The two files in `data/reference/` (the
+**Bronze holds exactly the four files of `data/raw/`**, one table each. `raw/temp.csv` is the Kaggle
+temperature file with the weather of the same country and year added (World Bank CCKP: ERA5 temperature,
+humidity, precipitation; NASA POWER: max/min temperature, wind speed). `src/ingest/build_temp_weather.py` builds
+it from the three downloads in `data/source/` without changing a value, and a test proves that nothing is lost.
+It is therefore a merged file, not an unchanged download (that one is `data/source/temp.csv`). Its
+`weather_condition` is calculated when the file is built; Silver calculates it again and a check compares the two. The two files in `data/reference/` (the
 conformed country list and the 41 name aliases) are written by the team, so they are master data, not
 sources, and they live in their own schema `ref` (`sql/00_reference.sql`, `ref.load_reference`), loaded
 the same way.
@@ -81,10 +85,9 @@ writes a row to `audit.load_log`.
 | all | source country spelling → conformed name via `silver.country_alias` (41 aliases) |
 | `fao_yield` | keep `Element = 'Yield'`, `Unit = 'hg/ha'`; drop FAO area 351 (the "China" aggregate); drop yield ≤ 0; one row per country x crop x year |
 | `wb_rainfall` | build a complete country x year grid for 1985-2017; fill gaps with the country mean and set `is_imputed = 1` |
-| `wb_temperature` | average all city records of a country-year; keep the count in `n_records` |
+| `wb_temperature` | average all city records of a country-year; keep the count in `n_records`. Weather columns (equal on every record of a country-year) attached once; weather-only rows matched on ISO3 through `silver.country`, codes outside the reference (aggregates, territories) rejected; weather values out of range (incl. the NASA fill value −999) become NULL and are logged |
+| `wb_temperature` | **weather condition**: z-scores of ERA5 temperature and precipitation against the previous 30 years; \|z\| ≥ `@weather_z_threshold` gives Cool/Normal/Hot x Dry/Normal/Wet (`temp_state`, `moisture_state`, `weather_condition`) |
 | `fao_pesticides` | keep `Use / Pesticides (total)`; drop negative values |
-| `wb_climate` | ISO3 matched to the conformed name through `silver.country`; codes outside the reference (aggregates, territories) rejected; values out of range rejected; one row per variable x year pivoted to one row per country-year (`temp_c`, `humidity_pct`, `precip_mm`) |
-| `nasa_power` | same matching and pivot (`temp_max_c`, `temp_min_c`, `wind_speed_ms`, `wind_speed_max_ms`, plus the capital and its coordinates); the fill value −999 and negative wind speeds rejected |
 | all | every ref or Bronze row that fails a rule is written to `silver.reject_log` (source table, source key, column, raw value or NULL if empty, reason) |
 
 Two successor-state aliases keep long series continuous: `Sudan (former)` → `Sudan` (the split is in
@@ -96,8 +99,8 @@ climate source covers them.
 
 ### Grain and label
 
-`gold.fact_crop_year` has one row per **country x crop x year**, for 1990-2013, the years where the four Kaggle
-sources overlap. A row is kept only when the label and the four original (Kaggle) sources are present; the two weather sources are joined with LEFT JOIN and cover every row.
+`gold.fact_crop_year` has one row per **country x crop x year**, for 1990-2013, the years where the four
+sources overlap. A row is kept only when the label and the four sources are present; the weather features are joined with LEFT JOIN and cover every row.
 
 ```
 baseline_yield = AVG(yield) over the 5 previous calendar years   (at least 3 present)
@@ -130,9 +133,8 @@ are annual values of the harvest's own calendar year, which for some crops inclu
 harvest; the models therefore detect a shock in the season it happens (before national yield statistics
 are published), they do not forecast it before planting. No feature uses the current year's yield.
 
-The two weather sources are attached with `LEFT JOIN`, so they never remove a crop-year (the grain and
-the label are exactly those of the original four sources); `fact_weather_complete` proves they cover
-every row. The z-scores use a moving 30-year normal so the warming trend does not turn every recent year
+The weather features are attached with `LEFT JOIN`, so they never remove a crop-year; `fact_weather_complete`
+proves they cover every row. The z-scores use a moving 30-year normal so the warming trend does not turn every recent year
 into "Hot" and shift the label between the training and test years.
 
 ### Dimensions
@@ -143,7 +145,7 @@ into "Hot" and shift the label between the training and test years.
 * `dim_climate_band`: 4 temperature bands x 5 rainfall bands = 20 bands with inclusive/exclusive bounds,
   assigned from each country's normals
 * `dim_weather_condition`: 3 temperature states x 3 moisture states = 9 conditions (Hot & dry, Dry,
-  Normal, Wet, ...), assigned per country-year from the ERA5 z-scores
+  Normal, Wet, ...), looked up from the states of `silver.wb_temperature`
 
 Foreign keys are not declared, so every table can be truncated on reload. Integrity is checked in
 `src/quality/checks.sql` (duplicate grain, orphan keys, label consistency).
@@ -151,7 +153,7 @@ Foreign keys are not declared, so every table can be truncated on reload. Integr
 ### Parameters
 
 `gold.load_gold` accepts `@shock_threshold_pct` (default −15), `@min_baseline_years` (3), `@start_year`
-(1990), `@end_year` (2013) and `@weather_z_threshold` (1.0). The pandas constants are in `src/config.py`; change both
+(1990) and `@end_year` (2013); `silver.load_silver` accepts `@weather_z_threshold` (1.0). The pandas constants are in `src/config.py`; change both
 together.
 
 ## Semantic layer
@@ -195,4 +197,6 @@ predictions, and `tests/test_sql.py` checks that they match the metrics in `ml.m
 
 Every load procedure writes one row per target table to `audit.load_log`: a `batch_id` per call,
 source, target, start and end time, rows loaded, rows rejected (Silver) and `SUCCESS`, or `FAILED` with
-the error message (written in the `CATCH` block before the error is re-thrown).
+the error message (written in the `CATCH` block before the error is re-thrown). Each procedure runs in one
+transaction: if a step fails, the layer stays as it was before the call, so a failed load never leaves an empty
+or half-loaded layer.

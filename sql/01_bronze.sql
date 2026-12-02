@@ -21,20 +21,27 @@ GO
 =============================================================================
 Part 1: tables
 =============================================================================
-Bronze layer tables. One table per source file (six sources, six tables),
+Bronze layer tables. One table per file in data/raw (four sources, four tables),
 columns in the same order as the CSV header. Every column is NVARCHAR so that
 the raw load never fails on a bad value (e.g. the empty rainfall and
 temperature cells); typing and cleaning happen in Silver.
 
     bronze.fao_yield       <- data/raw/yield.csv               (FAO, via Kaggle)
     bronze.wb_rainfall     <- data/raw/rainfall.csv            (World Bank, via Kaggle)
-    bronze.wb_temperature  <- data/raw/temp.csv                (via Kaggle)
+    bronze.wb_temperature  <- data/raw/temp.csv                (temperature via Kaggle,
+                              with the humidity, wind speed, weather condition,
+                              precipitation and max/min temperature of the same
+                              country and year)
     bronze.fao_pesticides  <- data/raw/pesticides.csv          (FAO, via Kaggle)
-    bronze.wb_climate      <- data/raw/climate_era5.csv        (World Bank Climate
-                              Change Knowledge Portal, ERA5 country averages:
-                              temperature, humidity, precipitation)
-    bronze.nasa_power      <- data/raw/weather_nasa_power.csv  (NASA POWER at the
-                              capital city: max/min temperature, wind speed)
+
+data/raw/temp.csv is built by src/ingest/build_temp_weather.py from three downloads
+kept unchanged in data/source: temp.csv (Kaggle), climate_era5.csv (World Bank
+CCKP, ERA5 country averages) and weather_nasa_power.csv (NASA POWER at the capital
+city). Only avg_temp comes from Kaggle; the weather columns come from the two APIs,
+and weather_condition is calculated from them (Silver calculates it again and the
+check weather_condition_matches_rule compares the two).
+record_type = 'temperature' marks a row of the Kaggle file, 'weather' a country-year
+that only the weather sources have.
 
 The two files in data/reference/ are master data written by the team, not
 sources: they are loaded into the ref schema (sql/00_reference.sql).
@@ -91,15 +98,29 @@ GO
 IF OBJECT_ID('bronze.wb_temperature', 'U') IS NOT NULL DROP TABLE bronze.wb_temperature;
 GO
 CREATE TABLE bronze.wb_temperature (
-    year         NVARCHAR(10),
-    country      NVARCHAR(100),
-    avg_temp     NVARCHAR(30),
-    source_file  NVARCHAR(500),
-    ingested_at  DATETIME2 NOT NULL DEFAULT SYSDATETIME()
+    year               NVARCHAR(10),
+    country            NVARCHAR(100),
+    avg_temp           NVARCHAR(30),    -- temp.csv (Kaggle): city record, deg C
+    humidity_pct       NVARCHAR(30),    -- ERA5 hurs: relative humidity (%)
+    wind_speed_ms      NVARCHAR(30),    -- NASA WS2M: mean wind speed at 2 m (m/s)
+    weather_condition  NVARCHAR(20),    -- calculated when the file is built, e.g. Hot & dry
+    wind_speed_max_ms  NVARCHAR(30),    -- NASA WS2M_MAX: highest wind speed of the year
+    precip_mm          NVARCHAR(30),    -- ERA5 pr: precipitation (mm per year)
+    era5_temp_c        NVARCHAR(30),    -- ERA5 tas: mean air temperature (deg C)
+    temp_max_c         NVARCHAR(30),    -- NASA T2M_MAX: highest temperature of the year
+    temp_min_c         NVARCHAR(30),    -- NASA T2M_MIN: lowest temperature of the year
+    iso3               NVARCHAR(10),
+    capital_city       NVARCHAR(100),   -- the point the NASA values describe
+    latitude           NVARCHAR(30),
+    longitude          NVARCHAR(30),
+    record_type        NVARCHAR(20),    -- temperature (row of temp.csv) or weather
+    source_file        NVARCHAR(500),
+    ingested_at        DATETIME2 NOT NULL DEFAULT SYSDATETIME()
 );
 GO
 CREATE OR ALTER VIEW bronze.v_wb_temperature_load AS
-SELECT year, country, avg_temp
+SELECT year, country, avg_temp, humidity_pct, wind_speed_ms, weather_condition, wind_speed_max_ms,
+       precip_mm, era5_temp_c, temp_max_c, temp_min_c, iso3, capital_city, latitude, longitude, record_type
 FROM bronze.wb_temperature;
 GO
 
@@ -122,39 +143,11 @@ SELECT domain, area, element, item, year, unit, value
 FROM bronze.fao_pesticides;
 GO
 
-IF OBJECT_ID('bronze.wb_climate', 'U') IS NOT NULL DROP TABLE bronze.wb_climate;
-GO
-CREATE TABLE bronze.wb_climate (
-    iso3          NVARCHAR(10),
-    variable      NVARCHAR(20),    -- tas, hurs, pr
-    period        NVARCHAR(20),    -- e.g. '1990-07' (the API labels annual values by mid-year)
-    value         NVARCHAR(30),
-    source_file   NVARCHAR(500),
-    ingested_at   DATETIME2 NOT NULL DEFAULT SYSDATETIME()
-);
-GO
-CREATE OR ALTER VIEW bronze.v_wb_climate_load AS
-SELECT iso3, variable, period, value
-FROM bronze.wb_climate;
-GO
-
-IF OBJECT_ID('bronze.nasa_power', 'U') IS NOT NULL DROP TABLE bronze.nasa_power;
-GO
-CREATE TABLE bronze.nasa_power (
-    iso3          NVARCHAR(10),
-    capital_city  NVARCHAR(100),
-    latitude      NVARCHAR(30),
-    longitude     NVARCHAR(30),
-    parameter     NVARCHAR(20),    -- T2M_MAX, T2M_MIN, WS2M, WS2M_MAX
-    year          NVARCHAR(10),
-    value         NVARCHAR(30),
-    source_file   NVARCHAR(500),
-    ingested_at   DATETIME2 NOT NULL DEFAULT SYSDATETIME()
-);
-GO
-CREATE OR ALTER VIEW bronze.v_nasa_power_load AS
-SELECT iso3, capital_city, latitude, longitude, parameter, year, value
-FROM bronze.nasa_power;
+-- Tables of the earlier six-table Bronze layer, now columns of bronze.wb_temperature
+DROP VIEW IF EXISTS bronze.v_wb_climate_load;
+DROP VIEW IF EXISTS bronze.v_nasa_power_load;
+DROP TABLE IF EXISTS bronze.wb_climate;
+DROP TABLE IF EXISTS bronze.nasa_power;
 GO
 
 /*
@@ -205,9 +198,7 @@ BEGIN
         (1, 'bronze.fao_yield',         'bronze.v_fao_yield_load',         'raw\yield.csv'),
         (2, 'bronze.wb_rainfall',       'bronze.v_wb_rainfall_load',       'raw\rainfall.csv'),
         (3, 'bronze.wb_temperature',    'bronze.v_wb_temperature_load',    'raw\temp.csv'),
-        (4, 'bronze.fao_pesticides',    'bronze.v_fao_pesticides_load',    'raw\pesticides.csv'),
-        (5, 'bronze.wb_climate',        'bronze.v_wb_climate_load',        'raw\climate_era5.csv'),
-        (6, 'bronze.nasa_power',        'bronze.v_nasa_power_load',        'raw\weather_nasa_power.csv');
+        (4, 'bronze.fao_pesticides',    'bronze.v_fao_pesticides_load',    'raw\pesticides.csv');
 
     DECLARE @table SYSNAME, @view SYSNAME, @file NVARCHAR(200), @full_path NVARCHAR(600), @rows INT;
 
@@ -215,7 +206,12 @@ BEGIN
     IF RIGHT(@data_path, 1) NOT IN ('\', '/')
         SET @data_path = @data_path + CASE WHEN CHARINDEX('/', @data_path) > 0 THEN '/' ELSE '\' END;
 
+    -- one transaction per load: if a step fails, the layer stays as it was before the call
+    -- (a caller that already opened a transaction keeps control of it)
+    DECLARE @own_tran BIT = CASE WHEN @@TRANCOUNT = 0 THEN 1 ELSE 0 END;
+
     BEGIN TRY
+        IF @own_tran = 1 BEGIN TRANSACTION;
         SET @batch_start = SYSDATETIME();
         PRINT '================================================';
         PRINT 'Loading Bronze layer from ' + @data_path;
@@ -229,7 +225,9 @@ BEGIN
         WHILE @@FETCH_STATUS = 0
         BEGIN
             SET @start_time = SYSDATETIME();
-            SET @full_path = @data_path + @file;
+            -- the data folder may use / (SQL Server on Linux): follow its separator
+            SET @full_path = @data_path + CASE WHEN CHARINDEX('/', @data_path) > 0
+                                               THEN REPLACE(@file, '\', '/') ELSE @file END;
 
             SET @sql = N'TRUNCATE TABLE ' + @table + N';
                 BULK INSERT ' + @view + N'
@@ -262,12 +260,15 @@ BEGIN
         CLOSE file_cursor;
         DEALLOCATE file_cursor;
 
+        IF @own_tran = 1 COMMIT TRANSACTION;
         PRINT '================================================';
         PRINT 'Bronze load completed in '
             + CAST(DATEDIFF(SECOND, @batch_start, SYSDATETIME()) AS NVARCHAR(20)) + ' s';
         PRINT '================================================';
     END TRY
     BEGIN CATCH
+        IF @own_tran = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF XACT_STATE() <> -1   -- a doomed outer transaction cannot write the log row
         INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
                                     start_time, end_time, status, message)
         VALUES (@batch_id, 'bronze.load_bronze', ISNULL(@full_path, @data_path), ISNULL(@table, '(none)'),

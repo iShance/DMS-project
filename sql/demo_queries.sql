@@ -22,23 +22,21 @@ SELECT 'ref.country' AS table_name, COUNT(*) AS row_count FROM ref.country
 UNION ALL SELECT 'ref.country_alias', COUNT(*) FROM ref.country_alias;
 
 -- ===========================================================================
--- BRONZE: the six source files, exactly as received (one table per source)
+-- BRONZE: the four source files, every column as text (one table per source)
 -- ===========================================================================
 
--- the six Bronze tables and their row counts
+-- the four Bronze tables and their row counts
 SELECT 'bronze.fao_yield' AS table_name, COUNT(*) AS row_count FROM bronze.fao_yield
 UNION ALL SELECT 'bronze.wb_rainfall', COUNT(*) FROM bronze.wb_rainfall
 UNION ALL SELECT 'bronze.wb_temperature', COUNT(*) FROM bronze.wb_temperature
-UNION ALL SELECT 'bronze.fao_pesticides', COUNT(*) FROM bronze.fao_pesticides
-UNION ALL SELECT 'bronze.wb_climate', COUNT(*) FROM bronze.wb_climate
-UNION ALL SELECT 'bronze.nasa_power', COUNT(*) FROM bronze.nasa_power;
+UNION ALL SELECT 'bronze.fao_pesticides', COUNT(*) FROM bronze.fao_pesticides;
 
 -- the raw yield file, every column is text
 SELECT TOP 10 * FROM bronze.fao_yield;
 
--- the weather sources arrive as long tables: one row per country x variable x year
-SELECT TOP 6 * FROM bronze.wb_climate WHERE iso3 = 'MAR' AND period LIKE '2005%';
-SELECT TOP 8 * FROM bronze.nasa_power WHERE iso3 = 'MAR' AND year = '2005';
+-- the temperature table carries humidity, wind speed and the rest of the year's weather
+SELECT year, country, avg_temp, humidity_pct, wind_speed_ms, precip_mm, temp_max_c, temp_min_c, record_type
+FROM bronze.wb_temperature WHERE iso3 = 'MAR' AND year BETWEEN '2003' AND '2008' ORDER BY year;
 
 -- every file load is logged
 SELECT target_table, rows_loaded, status, end_time
@@ -54,7 +52,7 @@ WHERE NULLIF(TRIM(REPLACE(average_rain_fall_mm_per_year, CHAR(13), '')), '') IS 
 -- SILVER: cleaned, typed, one name per country, nothing lost silently
 -- ===========================================================================
 
--- every rejected row, by reason (12,981 rows in total)
+-- every rejected row, by reason (6,849 rows in total)
 SELECT source_table, reason, COUNT(*) AS row_count
 FROM silver.reject_log GROUP BY source_table, reason;
 
@@ -63,11 +61,11 @@ SELECT * FROM silver.wb_rainfall
 WHERE country_name = 'Egypt' AND year BETWEEN 1986 AND 1990;
 
 -- the most city records averaged into one country-year
-SELECT TOP 5 * FROM silver.wb_temperature ORDER BY n_records DESC;
+SELECT TOP 5 country_name, year, avg_temp_c, n_records FROM silver.wb_temperature ORDER BY n_records DESC;
 
--- the weather sources pivoted to one row per country-year
-SELECT * FROM silver.wb_climate WHERE country_name = 'Morocco' AND year BETWEEN 2003 AND 2008;
-SELECT * FROM silver.nasa_power WHERE country_name = 'Morocco' AND year BETWEEN 2003 AND 2008;
+-- temperature with humidity, wind speed and the weather condition of the same year
+SELECT country_name, year, avg_temp_c, humidity_pct, wind_speed_ms, weather_condition, precip_mm, temp_max_c, temp_min_c
+FROM silver.wb_temperature WHERE country_name = 'Morocco' AND year BETWEEN 2003 AND 2008 ORDER BY year;
 
 -- 41 spellings mapped to one official country name
 SELECT * FROM silver.country_alias;

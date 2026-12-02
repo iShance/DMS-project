@@ -17,7 +17,7 @@ from src import config as cfg
 
 
 # ---------------------------------------------------------------------------
-# Reference (master data written for the project) and Bronze (the six source
+# Reference (master data written for the project) and Bronze (the four source
 # files): raw files as text, nothing parsed (mirrors the NVARCHAR tables)
 # ---------------------------------------------------------------------------
 
@@ -35,17 +35,16 @@ BRONZE_FILES = {
     "wb_rainfall": cfg.SOURCE_DIR / "rainfall.csv",
     "wb_temperature": cfg.SOURCE_DIR / "temp.csv",
     "fao_pesticides": cfg.SOURCE_DIR / "pesticides.csv",
-    "wb_climate": cfg.SOURCE_DIR / "climate_era5.csv",
-    "nasa_power": cfg.SOURCE_DIR / "weather_nasa_power.csv",
 }
 BRONZE_COLUMNS = {
     "fao_yield": ["domain_code", "domain", "area_code", "area", "element_code", "element",
                   "item_code", "item", "year_code", "year", "unit", "value"],
     "wb_rainfall": ["area", "year", "average_rain_fall_mm_per_year"],
-    "wb_temperature": ["year", "country", "avg_temp"],
+    "wb_temperature": ["year", "country", "avg_temp", "humidity_pct", "wind_speed_ms",
+                       "weather_condition", "wind_speed_max_ms", "precip_mm", "era5_temp_c",
+                       "temp_max_c", "temp_min_c", "iso3", "capital_city", "latitude", "longitude",
+                       "record_type"],
     "fao_pesticides": ["domain", "area", "element", "item", "year", "unit", "value"],
-    "wb_climate": ["iso3", "variable", "period", "value"],
-    "nasa_power": ["iso3", "capital_city", "latitude", "longitude", "parameter", "year", "value"],
 }
 
 
@@ -67,7 +66,7 @@ def load_reference() -> dict[str, pd.DataFrame]:
 
 
 def load_bronze() -> dict[str, pd.DataFrame]:
-    """The six source files as text, plus source_file and ingested_at (schema bronze)."""
+    """The four source files as text, plus source_file and ingested_at (schema bronze)."""
     return _read_raw(BRONZE_FILES, BRONZE_COLUMNS)
 
 
@@ -90,22 +89,14 @@ REJECT_REASONS = {
     ("bronze.wb_rainfall", "year"): "missing or invalid year",
     ("bronze.wb_rainfall", "average_rain_fall_mm_per_year"): "missing or non-numeric rainfall (blank or ..)",
     ("bronze.wb_rainfall", "negative"): "negative rainfall",
+    ("bronze.wb_temperature", "record_type"): "unknown record_type",
     ("bronze.wb_temperature", "year"): "missing or invalid year",
     ("bronze.wb_temperature", "avg_temp"): "missing or non-numeric temperature",
+    ("bronze.wb_temperature", "iso3"): "ISO3 code not in the country reference (aggregate or territory)",
+    ("bronze.wb_temperature (weather cell)", "range"): "missing, non-numeric or out-of-range weather value",
     ("bronze.fao_pesticides", "item"): "not Use / Pesticides (total)",
     ("bronze.fao_pesticides", "year"): "missing or invalid year",
     ("bronze.fao_pesticides", "value"): "missing or negative pesticide value",
-    ("bronze.wb_climate", "iso3"): "ISO3 code not in the country reference (aggregate or territory)",
-    ("bronze.wb_climate", "variable"): "unknown climate variable",
-    ("bronze.wb_climate", "period"): "missing or invalid period",
-    ("bronze.wb_climate", "value"): "missing, non-numeric or out-of-range climate value",
-    ("bronze.wb_climate", "duplicate"): "duplicate country x variable x year (first row kept)",
-    ("bronze.nasa_power", "iso3"): "ISO3 code not in the country reference",
-    ("bronze.nasa_power", "parameter"): "unknown NASA POWER parameter",
-    ("bronze.nasa_power", "year"): "missing or invalid year",
-    ("bronze.nasa_power", "fill"): "NASA POWER fill value -999 (no data)",
-    ("bronze.nasa_power", "value"): "missing, non-numeric or out-of-range weather value",
-    ("bronze.nasa_power", "duplicate"): "duplicate country x parameter x year (first row kept)",
 }
 REJECT_COLUMNS = ["source_table", "business_key", "column_name", "raw_value", "reason"]
 
@@ -144,13 +135,36 @@ def _rejects(source_table: str, rows: pd.DataFrame, key: pd.Series, column: pd.S
     return out[REJECT_COLUMNS]
 
 
-def _long_to_wide(raw: pd.DataFrame, typed: pd.DataFrame, failed: pd.Series, item_col: str,
-                  key_cols: list[str], value_names: dict[str, str]) -> pd.DataFrame:
-    """Pivot the accepted rows of a long weather table to one row per country-year."""
-    ok = typed[failed == ""]
-    wide = ok.pivot_table(index=key_cols, columns=item_col, values="value", aggfunc="max")
-    wide = wide.reindex(columns=list(value_names)).rename(columns=value_names)
-    return wide.reset_index().rename_axis(columns=None)
+def _state(z: pd.Series, low: str, high: str) -> pd.Series:
+    t = cfg.WEATHER_Z_THRESHOLD
+    out = pd.Series(np.select([z >= t, z <= -t, z.notna()], [high, low, "Normal"], default=""),
+                    index=z.index, dtype=object)
+    out[out == ""] = None
+    return out
+
+
+def add_weather_condition(temp: pd.DataFrame) -> pd.DataFrame:
+    """z-scores against the previous 30 years, and the condition they imply (silver.load_silver).
+
+    AVG / STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING over the ERA5 years, which
+    have no gaps.
+    """
+    k = cfg.MOVING_NORMAL_YEARS
+    era5 = temp[temp[["era5_temp_c", "humidity_pct", "precip_mm"]].notna().any(axis=1)]
+    era5 = era5.sort_values(["country_name", "year"])
+    out = temp.copy()
+    for col, z_col in [("era5_temp_c", "era5_temp_z"), ("precip_mm", "precip_z")]:
+        prev = era5.groupby("country_name")[col].shift(1)
+        roll = prev.groupby(era5.country_name).rolling(k, min_periods=k)
+        mean = roll.mean().reset_index(level=0, drop=True)
+        sd = roll.std().reset_index(level=0, drop=True).replace(0, np.nan)
+        out[z_col] = (era5[col] - mean) / sd       # aligned on the row index, NaN elsewhere
+    out["temp_state"] = _state(out.era5_temp_z, "Cool", "Hot")
+    out["moisture_state"] = _state(out.precip_z, "Dry", "Wet")
+    dim = weather_condition_dimension()
+    label = {(r.temp_state, r.moisture_state): r.weather_condition for r in dim.itertuples()}
+    out["weather_condition"] = [label.get(key) for key in zip(out.temp_state, out.moisture_state)]
+    return out
 
 
 def build_silver(bronze: dict[str, pd.DataFrame],
@@ -234,21 +248,53 @@ def build_silver(bronze: dict[str, pd.DataFrame],
     rain["rainfall_mm"] = rain.rainfall_mm.fillna(country_mean)
     silver_rain = rain.astype({"year": int})
 
-    # --- Temperature (several city records per country-year) ------------
+    # --- Temperature (several city records per country-year) + weather columns ----
     raw = _text(bronze, "wb_temperature", BRONZE_COLUMNS)
-    t = bronze["wb_temperature"][BRONZE_COLUMNS["wb_temperature"]].copy()
-    t["country_name"] = _conform(t.country, aliases)
+    t = raw.copy()
+    is_weather = t.record_type == "weather"
+    t["iso3"] = t.iso3.str.upper()
+    # temp.csv names the country, the weather sources use its ISO3 code
+    t["country_name"] = _conform(t.country, aliases).where(~is_weather, t.iso3.map(iso3_to_country))
     t["year"] = _num(t.year)
-    t["avg_temp"] = _num(t.avg_temp)
-    ok = t.year.notna() & t.avg_temp.notna()
-    bad, tb = raw[~ok], t[~ok]
-    col = np.where(tb.year.isna(), "year", "avg_temp")
-    rejects.append(_rejects("bronze.wb_temperature", bad, bad.country + " | " + bad.year, col,
-                            np.where(tb.year.isna(), bad.year, bad.avg_temp)))
-    t = t[ok]
-    silver_temp = (t.groupby(["country_name", "year"])
-                    .agg(avg_temp_c=("avg_temp", "mean"), n_records=("avg_temp", "size"))
-                    .reset_index().astype({"year": int}))
+    for col in ["avg_temp", "latitude", "longitude", *cfg.WEATHER_RANGES]:
+        t[col] = _num(t[col])
+    for col, (low, high) in cfg.WEATHER_RANGES.items():
+        t[col] = t[col].where(t[col].between(low, high))
+    failed = pd.Series(np.select(
+        [~t.record_type.isin(["temperature", "weather"]),
+         t.year.isna(),
+         ~is_weather & t.avg_temp.isna(),
+         is_weather & t.country_name.isna()],
+        ["record_type", "year", "avg_temp", "iso3"], default=""), index=t.index)
+    bad = raw[failed != ""]
+    col = failed[bad.index]
+    key = bad.country.where(bad.record_type != "weather", t.iso3[bad.index])
+    raw_value = np.select([col == "record_type", col == "year", col == "avg_temp"],
+                          [bad.record_type, bad.year, bad.avg_temp], default=t.iso3[bad.index])
+    rejects.append(_rejects("bronze.wb_temperature", bad, key + " | " + bad.year, col, raw_value))
+
+    # a record without a temperature is rejected, but the weather on its row is still used
+    usable = failed.isin(["", "avg_temp"])
+    for name in cfg.WEATHER_RANGES:   # bad weather cells (the row itself is kept)
+        cell = raw[usable & (raw[name] != "") & t[name].isna()]
+        cell = cell.assign(iso3=t.iso3[cell.index]).drop_duplicates(["iso3", "year", name])
+        rejects.append(_rejects("bronze.wb_temperature (weather cell)", cell, cell.iso3 + " | " + cell.year,
+                                pd.Series(name, cell.index, dtype=object), cell[name],
+                                pd.Series("range", cell.index, dtype=object)))
+    t["is_weather"] = is_weather.astype(int)
+    t["capital_city"] = t.capital_city.where(t.capital_city != "")
+    weather_cols = list(cfg.WEATHER_RANGES)
+    g = t[usable].groupby(["country_name", "year"])
+    silver_temp = g.agg(avg_temp_c=("avg_temp", "mean"), n_records=("avg_temp", "count"),
+                        n_weather_rows=("is_weather", "sum"),
+                        **{c: (c, "max") for c in weather_cols},
+                        capital_city=("capital_city", "first"),
+                        latitude=("latitude", "max"), longitude=("longitude", "max")).reset_index()
+    has_weather = silver_temp[weather_cols].notna().any(axis=1)
+    silver_temp = silver_temp[(silver_temp.n_records > 0) | has_weather].astype({"year": int})
+    silver_temp = silver_temp.reset_index(drop=True)
+    silver_temp.insert(1, "iso3", silver_temp.country_name.map(dict(zip(country.country_name, country.iso3))))
+    silver_temp = add_weather_condition(silver_temp)
 
     # --- FAO pesticides --------------------------------------------------
     raw = _text(bronze, "fao_pesticides", BRONZE_COLUMNS)
@@ -267,72 +313,6 @@ def build_silver(bronze: dict[str, pd.DataFrame],
     silver_pest = (p.groupby(["country_name", "year"], as_index=False).pesticides_tonnes.mean()
                     .astype({"year": int}))
 
-    # --- World Bank CCKP climate (ERA5 country averages), long -> wide ----
-    raw = _text(bronze, "wb_climate", BRONZE_COLUMNS)
-    c = raw.copy()
-    c["iso3"] = c.iso3.str.upper()
-    c["country_name"] = c.iso3.map(iso3_to_country)
-    c["year"] = pd.to_numeric(c.period.str[:4], errors="coerce")
-    c["value"] = _num(c.value)
-    v = c.value
-    failed = pd.Series(np.select(
-        [c.country_name.isna(),
-         ~c.variable.isin(list(cfg.CLIMATE_VARIABLES)),
-         c.year.isna(),
-         v.isna() | ((c.variable == "tas") & ~v.between(-60, 60))
-         | ((c.variable == "hurs") & ~v.between(0, 100)) | ((c.variable == "pr") & (v < 0))],
-        ["iso3", "variable", "period", "value"], default=""), index=c.index)
-    ok_sorted = c[failed == ""].sort_values(["iso3", "variable", "year", "period"], kind="stable")
-    failed[ok_sorted.index[ok_sorted.duplicated(["iso3", "variable", "year"])]] = "duplicate"
-    bad = raw[failed != ""]
-    col = failed[bad.index]
-    raw_value = np.select([col == "iso3", col == "variable", col == "period", col == "value"],
-                          [c.iso3[bad.index], bad.variable, bad.period, bad.value], default=bad.period)
-    rejects.append(_rejects("bronze.wb_climate", bad,
-                            c.iso3[bad.index] + " | " + bad.variable + " | " + bad.period,
-                            col.where(col != "duplicate", "period"), raw_value, col))
-    silver_climate = _long_to_wide(raw, c, failed, "variable", ["country_name", "iso3", "year"],
-                                   cfg.CLIMATE_VARIABLES)
-    silver_climate = silver_climate.astype({"year": int}).sort_values(["country_name", "year"])
-
-    # --- NASA POWER weather at the capital city, long -> wide --------------
-    raw = _text(bronze, "nasa_power", BRONZE_COLUMNS)
-    w = raw.copy()
-    w["iso3"] = w.iso3.str.upper()
-    w["country_name"] = w.iso3.map(iso3_to_country)
-    w["year"] = _num(w.year)
-    w["latitude"] = _num(w.latitude)
-    w["longitude"] = _num(w.longitude)
-    w["value"] = _num(w.value)
-    v = w.value
-    is_temp = w.parameter.str.startswith("T2M")
-    is_wind = w.parameter.str.startswith("WS2M")
-    failed = pd.Series(np.select(
-        [w.country_name.isna(),
-         ~w.parameter.isin(list(cfg.POWER_PARAMETERS)),
-         w.year.isna(),
-         v == cfg.POWER_FILL_VALUE,
-         v.isna() | (is_temp & ~v.between(-90, 60)) | (is_wind & (v < 0))],
-        ["iso3", "parameter", "year", "fill", "value"], default=""), index=w.index)
-    ok_sorted = w[failed == ""].sort_values(["iso3", "parameter", "year"], kind="stable")
-    failed[ok_sorted.index[ok_sorted.duplicated(["iso3", "parameter", "year"])]] = "duplicate"
-    bad = raw[failed != ""]
-    col = failed[bad.index]
-    raw_value = np.select([col == "iso3", col == "parameter", col == "year"],
-                          [w.iso3[bad.index], bad.parameter, bad.year], default=bad.value)
-    raw_value = np.where(col == "duplicate", bad.year, raw_value)
-    log_col = col.replace({"fill": "value", "duplicate": "year"})
-    rejects.append(_rejects("bronze.nasa_power", bad,
-                            w.iso3[bad.index] + " | " + bad.parameter + " | " + bad.year,
-                            log_col, raw_value, col))
-    silver_power = _long_to_wide(raw, w, failed, "parameter", ["country_name", "iso3", "year"],
-                                 cfg.POWER_PARAMETERS)
-    place = (w[failed == ""].groupby(["country_name", "iso3", "year"])
-             .agg(capital_city=("capital_city", "max"), latitude=("latitude", "max"),
-                  longitude=("longitude", "max")).reset_index())
-    silver_power = place.merge(silver_power, on=["country_name", "iso3", "year"])
-    silver_power = silver_power.astype({"year": int}).sort_values(["country_name", "year"])
-
     return {
         "country": country.reset_index(drop=True),
         "country_alias": alias_df.reset_index(drop=True),
@@ -340,8 +320,6 @@ def build_silver(bronze: dict[str, pd.DataFrame],
         "wb_rainfall": silver_rain.reset_index(drop=True),
         "wb_temperature": silver_temp,
         "fao_pesticides": silver_pest,
-        "wb_climate": silver_climate.reset_index(drop=True),
-        "nasa_power": silver_power.reset_index(drop=True),
         "reject_log": pd.concat(rejects, ignore_index=True),
     }
 
@@ -398,46 +376,22 @@ def _yield_features(silver_yield: pd.DataFrame) -> pd.DataFrame:
     return y.astype({"fao_area_code": int, "fao_item_code": int})
 
 
-def _state(z: pd.Series, low: str, high: str) -> pd.Series:
-    t = cfg.WEATHER_Z_THRESHOLD
-    out = pd.Series(np.select([z >= t, z <= -t, z.notna()], [high, low, "Normal"], default=""),
-                    index=z.index, dtype=object)
-    out[out == ""] = None
-    return out
-
-
-def _climate_features(climate: pd.DataFrame) -> pd.DataFrame:
-    """ERA5 anomalies, z-scores and weather states per country-year (gold.load_gold step 1b)."""
-    normal = climate[climate.year.between(cfg.TEMP_NORMAL_START, cfg.TEMP_NORMAL_END)]
+def _climate_features(temp: pd.DataFrame) -> pd.DataFrame:
+    """ERA5 anomalies per country-year (gold.load_gold step 1b); z-scores and states are from Silver."""
+    normal = temp[temp.year.between(cfg.TEMP_NORMAL_START, cfg.TEMP_NORMAL_END)]
     n = normal.groupby("country_name").agg(
-        temp_mean=("temp_c", "mean"), temp_n=("temp_c", "count"),
+        temp_mean=("era5_temp_c", "mean"), temp_n=("era5_temp_c", "count"),
         humidity_mean=("humidity_pct", "mean"), humidity_n=("humidity_pct", "count"),
         precip_mean=("precip_mm", "mean"), precip_n=("precip_mm", "count"))
     n = n[(n.temp_n >= 20) & (n.humidity_n >= 20) & (n.precip_n >= 20)]
+    c = temp.merge(n, left_on="country_name", right_index=True)
 
-    # moving normal: mean and standard deviation of the previous 30 years
-    # (AVG / STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING; no gaps in Silver)
-    c = climate.sort_values(["country_name", "year"]).copy()
-    k = cfg.MOVING_NORMAL_YEARS
-    for col in ["temp_c", "precip_mm"]:
-        prev = c.groupby("country_name")[col].shift(1)
-        roll = prev.groupby(c.country_name).rolling(k, min_periods=k)
-        c[f"{col}_prev_mean"] = roll.mean().reset_index(level=0, drop=True)
-        c[f"{col}_prev_sd"] = roll.std().reset_index(level=0, drop=True)
-    c = c.merge(n, left_on="country_name", right_index=True)
-
-    out = c[["country_name", "year"]].copy()
-    out["era5_temp_c"] = c.temp_c
-    out["era5_temp_anomaly_c"] = c.temp_c - c.temp_mean
-    out["era5_temp_z"] = (c.temp_c - c.temp_c_prev_mean) / c.temp_c_prev_sd.replace(0, np.nan)
-    out["humidity_pct"] = c.humidity_pct
+    out = c[["country_name", "year", "era5_temp_c", "era5_temp_z", "humidity_pct", "precip_mm",
+             "precip_z", "temp_state", "moisture_state"]].copy()
+    out["era5_temp_anomaly_c"] = c.era5_temp_c - c.temp_mean
     out["humidity_anomaly_pp"] = c.humidity_pct - c.humidity_mean
-    out["precip_mm"] = c.precip_mm
     out["precip_anomaly_pct"] = np.where(c.precip_mean > 0, (c.precip_mm / c.precip_mean - 1) * 100,
                                          np.nan)
-    out["precip_z"] = (c.precip_mm - c.precip_mm_prev_mean) / c.precip_mm_prev_sd.replace(0, np.nan)
-    out["temp_state"] = _state(out.era5_temp_z, "Cool", "Hot")
-    out["moisture_state"] = _state(out.precip_z, "Dry", "Wet")
     return out
 
 
@@ -480,7 +434,7 @@ def build_gold(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     rain_normal = (rain[rain.is_imputed == 0].groupby("country_name").rainfall_mm.mean()
                    .rename("rainfall_normal_mm"))
 
-    temp_f = temp.merge(temp_normal, on="country_name")
+    temp_f = temp[temp.avg_temp_c.notna()].merge(temp_normal, on="country_name")   # no weather-only years
     temp_f["temp_anomaly_c"] = temp_f.avg_temp_c - temp_f.temp_normal_c
 
     rain_f = rain.merge(rain_normal, on="country_name")
@@ -494,9 +448,7 @@ def build_gold(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     pest["pesticide_yoy_pct"] = np.where(prev_t > 0, (pest.pesticides_tonnes / prev_t - 1) * 100,
                                          np.nan)
 
-    climate_f = _climate_features(silver["wb_climate"])
-    power = silver["nasa_power"][["country_name", "year", "temp_max_c", "temp_min_c",
-                                  "wind_speed_ms", "wind_speed_max_ms"]]
+    climate_f = _climate_features(temp)
 
     y = _yield_features(silver["fao_yield"])
 
@@ -505,13 +457,13 @@ def build_gold(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         .merge(country[["country_name"]], on="country_name")
         .merge(rain_f[["country_name", "year", "rainfall_mm", "is_imputed", "rain_dev_pct",
                        "rainfall_normal_mm"]], on=["country_name", "year"])
-        .merge(temp_f[["country_name", "year", "avg_temp_c", "temp_anomaly_c", "temp_normal_c"]],
+        .merge(temp_f[["country_name", "year", "avg_temp_c", "temp_anomaly_c", "temp_normal_c",
+                       "temp_max_c", "temp_min_c", "wind_speed_ms", "wind_speed_max_ms"]],
                on=["country_name", "year"])
         .merge(pest[["country_name", "year", "pesticides_tonnes", "pesticide_intensity",
                      "pesticide_yoy_pct"]], on=["country_name", "year"])
-        # the weather sources add columns, never remove crop-years
+        # the weather features add columns, never remove crop-years
         .merge(climate_f, on=["country_name", "year"], how="left")
-        .merge(power, on=["country_name", "year"], how="left")
         .rename(columns={"is_imputed": "rain_is_imputed"})
     )
 

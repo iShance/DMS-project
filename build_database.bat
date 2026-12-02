@@ -37,7 +37,9 @@ popd
 if not "%RESULT%"=="0" goto :fail
 
 echo.
-echo Done: the AgriPulse database is built and loaded on %SERVER%.
+echo The AgriPulse database is built and loaded on %SERVER%.
+echo Quality checks: every result above must say "(0 rows affected)".
+echo For a PASS / FAIL list run:  python -m src.quality.run_checks
 echo Open SSMS and look at the bronze, silver and gold schemas.
 endlocal
 pause

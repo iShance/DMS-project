@@ -42,7 +42,7 @@
 
   <div class="box good">
     <div class="label">The one sentence to remember</div>
-    <p>"We load six public data sources raw into Bronze, clean and unify them in Silver without losing any row, and
+    <p>"We load four data sources raw into Bronze, clean and unify them in Silver without losing any row, and
       model them in Gold as a star schema with one row per country, crop and year, labelled as a shock when the yield
       is at least 15&nbsp;% below its average of the previous five years."</p>
   </div>
@@ -60,9 +60,9 @@
     <p>"Our project is called AgriPulse. Governments usually learn that a harvest collapsed only after it happened. We
       asked: can we detect a <b>yield shock</b>, a sharp drop in a country's crop yield compared with its own recent
       years, from the season's weather and from pesticide use?</p>
-    <p>We used six public sources: crop yields and pesticide use from the FAO, rainfall and temperature from the World
-      Bank, and two weather sources we downloaded ourselves: temperature, humidity and precipitation from the World Bank
-      Climate portal, and wind speed and temperature extremes from NASA. We built a SQL Server warehouse in three layers:
+    <p>We used four sources: crop yields and pesticide use from the FAO, and rainfall and temperature from the World
+      Bank. To the temperature file we added the weather of the same country and year: humidity and precipitation from
+      the World Bank Climate portal, wind speed and temperature extremes from NASA, and a weather condition we calculate. We built a SQL Server warehouse in three layers:
       Bronze keeps the files exactly as received, Silver cleans them and logs every row it rejects, and Gold is a star
       schema with one row per country, crop and year.</p>
     <p>Gold has 16,339 crop-years from 119 countries and 10 crops, 1990 to 2013; 10.2&nbsp;% of them are shocks. On top
@@ -70,14 +70,14 @@
   </div>
 
   <div class="stats">
-    <div class="stat"><b>6</b><span>data sources, one Bronze table each</span></div>
-    <div class="stat"><b>220,482</b><span>raw rows loaded into Bronze</span></div>
+    <div class="stat"><b>4</b><span>data sources, one Bronze table each</span></div>
+    <div class="stat"><b>148,294</b><span>raw rows loaded into Bronze</span></div>
     <div class="stat"><b>16,339</b><span>crop-years in the Gold fact table</span></div>
     <div class="stat"><b>10.2&nbsp;%</b><span>of crop-years are shocks (1,667)</span></div>
     <div class="stat"><b>119</b><span>countries</span></div>
     <div class="stat"><b>10</b><span>crops (maize, wheat, rice, ...)</span></div>
     <div class="stat"><b>1990-2013</b><span>years covered</span></div>
-    <div class="stat"><b>19 / 19</b><span>data-quality checks pass</span></div>
+    <div class="stat"><b>20 / 20</b><span>data-quality checks pass</span></div>
   </div>
 
   <h3>The three research questions</h3>
@@ -100,7 +100,7 @@
   <table class="keep">
     <thead><tr><th style="width:14%">Layer</th><th style="width:34%">What it is</th><th>In our project</th></tr></thead>
     <tbody>
-      <tr><td><b>Bronze</b></td><td>The raw data, copied exactly</td><td>6 tables, one per source file; every column is
+      <tr><td><b>Bronze</b></td><td>The raw data, copied exactly</td><td>4 tables, one per source file; every column is
         text; each row records its file and load time</td></tr>
       <tr><td><b>Silver</b></td><td>Clean, typed, consistent data</td><td>Types fixed, country names unified,
         duplicates removed, gaps filled; rejected rows go to a reject log</td></tr>
@@ -241,7 +241,7 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
       <tr><td><b>BULK INSERT</b></td><td>Fast load of a file into a table</td><td>Bronze loads</td></tr>
       <tr><td><b>TRY_CAST</b></td><td>Convert a value; NULL instead of an error if it fails</td><td>typing in Silver</td></tr>
       <tr><td><b>Window function</b></td><td>A calculation over related rows: LAG, AVG() OVER, ROW_NUMBER</td><td>last year's yield, baseline, duplicates</td></tr>
-      <tr><td><b>Pivot</b></td><td>Turn rows into columns</td><td>weather sources in Silver, OLAP Q3 and Q10</td></tr>
+      <tr><td><b>Pivot</b></td><td>Turn rows into columns</td><td>weather downloads when <code>temp.csv</code> is built, OLAP Q3 and Q10</td></tr>
     </tbody>
   </table>
 
@@ -264,21 +264,21 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
 <!-- ============================================================ 4 -->
 <section class="part flow">
   <h2><span class="num">4</span>The data sources</h2>
-  <p class="part-sub">Six sources, stored unchanged in <code>data/raw/</code>. Full details: <code>docs/data_source_register.csv</code>.</p>
+  <p class="part-sub">Four sources in <code>data/raw/</code>, one Bronze table each. Full details: <code>docs/data_source_register.csv</code>.</p>
 
   <table>
     <thead><tr><th>File</th><th>Publisher</th><th>One row is</th><th class="n">Rows</th><th>Years</th></tr></thead>
     <tbody>
       <tr><td><code>yield.csv</code></td><td>FAO (via Kaggle)</td><td>yield of one crop, country, year</td><td class="n">56,717</td><td>1961-2016</td></tr>
       <tr><td><code>rainfall.csv</code></td><td>World Bank (via Kaggle)</td><td>average rainfall of a country-year</td><td class="n">6,727</td><td>1985-2017</td></tr>
-      <tr><td><code>temp.csv</code></td><td>World Bank (via Kaggle)</td><td>one city/station temperature record</td><td class="n">71,311</td><td>1743-2013</td></tr>
+      <tr><td><code>temp.csv</code> <span class="tag new">weather</span></td><td>World Bank (via Kaggle) + World Bank Climate portal (ERA5) + NASA POWER</td><td>one city/station temperature record, with the humidity, wind speed and weather condition of its country-year</td><td class="n">80,501</td><td>1743-2022</td></tr>
       <tr><td><code>pesticides.csv</code></td><td>FAO (via Kaggle)</td><td>pesticide use of a country-year</td><td class="n">4,349</td><td>1990-2016</td></tr>
-      <tr><td><code>climate_era5.csv</code> <span class="tag new">weather</span></td><td>World Bank Climate portal (ERA5)</td><td>temperature, humidity or precipitation of a country-year, averaged over the whole country</td><td class="n">53,874</td><td>1950-2022</td></tr>
-      <tr><td><code>weather_nasa_power.csv</code> <span class="tag new">weather</span></td><td>NASA POWER</td><td>highest / lowest temperature or wind speed of a year, at the capital</td><td class="n">27,504</td><td>1981-2016</td></tr>
     </tbody>
   </table>
-  <p class="small">The first four come from the Kaggle "Crop Yield Prediction Dataset". The two weather files were
-    downloaded on 2026-11-29 by <code>python -m src.ingest.fetch_weather</code>.</p>
+  <p class="small">Yield, rainfall, temperature and pesticides come from the Kaggle "Crop Yield Prediction Dataset".
+    Humidity and precipitation (World Bank, from 1950) and wind speed (NASA, from 1981) are not on Kaggle: they were
+    downloaded on 2026-11-29 and merged into <code>temp.csv</code> by <code>python -m src.ingest.build_temp_weather</code>.
+    The three original files are unchanged in <code>data/source/</code>.</p>
 
   <p><b>10 crops</b> in four groups: Cereals (maize, wheat, rice, sorghum), Roots &amp; Tubers (potatoes, sweet potatoes,
     cassava, yams), Oilseeds (soybeans), Starchy Fruits (plantains).</p>
@@ -287,7 +287,7 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
   <p>Every source spells countries differently ("Iran (Islamic Republic of)" vs "Iran", "China, mainland" vs "China").
     If names do not match, the sources cannot be joined. So we keep one official list (210 countries with ISO3 code and
     region) and 41 aliases that map other spellings to it. These are <b>master data</b> written by the team, not data
-    sources, so they live in their own schema <code>ref</code>. That is why Bronze has exactly six tables for six
+    sources, so they live in their own schema <code>ref</code>. That is why Bronze has exactly four tables for four
     sources.</p>
 
   <h3>Problems we found in the raw data</h3>
@@ -300,16 +300,16 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
       <tr><td>Kaggle rainfall repeats one value every year</td><td>188 of 192 countries</td><td>kept as a dryness level; ERA5 gives the yearly values</td></tr>
       <tr><td>Several temperature records per country-year</td><td>up to 52</td><td>averaged to one value</td></tr>
       <tr><td>Empty temperatures</td><td>2,547 rows</td><td>rejected</td></tr>
-      <tr><td>ERA5 file also covers regions and territories (e.g. Aruba)</td><td>42 codes, 9,198 rows</td><td>rejected (not in the country list)</td></tr>
-      <tr><td>Weather files have one row per variable</td><td>3-4 rows per country-year</td><td>pivoted to one row per country-year</td></tr>
+      <tr><td>ERA5 data also covers regions and territories (e.g. Aruba)</td><td>42 codes, 3,066 rows</td><td>rejected (not in the country list)</td></tr>
+      <tr><td>Weather exists only for part of the years</td><td>humidity from 1950, wind from 1981</td><td>left NULL, never invented; 1990-2013 is complete for the Gold countries</td></tr>
     </tbody>
   </table>
 
   <div class="box say">
     <div class="label">Say it like this</div>
-    <p>"We have six sources: FAO yields and pesticides, World Bank rainfall and temperature from Kaggle, and two weather
-      sources we downloaded: ERA5 country averages for temperature, humidity and precipitation, and NASA data for
-      temperature extremes and wind. Two small reference files we wrote unify the country names; they are master data,
+    <p>"We have four sources: FAO yields and pesticides, and World Bank rainfall and temperature, from Kaggle. To the
+      temperature file we added weather we downloaded: ERA5 country averages for humidity and precipitation, and NASA
+      data for wind and temperature extremes. Two small reference files we wrote unify the country names; they are master data,
       so they sit in their own schema, not in Bronze."</p>
   </div>
 </section>
@@ -321,11 +321,11 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
     runs all of it.</p>
 
   <div class="flow-diagram">
-    <div class="stage files"><h4>Files</h4><code>data/raw/</code> 6 CSV files<small><code>data/reference/</code> 2 files</small></div>
+    <div class="stage files"><h4>Files</h4><code>data/raw/</code> 4 CSV files<small><code>data/reference/</code> 2 files</small></div>
     <div class="arrow">&#8594;</div>
-    <div class="stage bronze"><h4>Bronze</h4>6 tables, all text, + file and load time<small>220,482 rows<br>(+ <code>ref</code>: 251)</small></div>
+    <div class="stage bronze"><h4>Bronze</h4>4 tables, all text, + file and load time<small>148,294 rows<br>(+ <code>ref</code>: 251)</small></div>
     <div class="arrow">&#8594;</div>
-    <div class="stage silver"><h4>Silver</h4>typed, names unified, duplicates removed, gaps filled<small>reject log: 12,981</small></div>
+    <div class="stage silver"><h4>Silver</h4>typed, names unified, duplicates removed, gaps filled<small>reject log: 6,849</small></div>
     <div class="arrow">&#8594;</div>
     <div class="stage gold"><h4>Gold</h4>star schema: 1 fact + 5 dimensions<small>16,339 fact rows</small></div>
     <div class="arrow">&#8594;</div>
@@ -365,7 +365,7 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
   <h2><span class="num">6</span>Bronze layer</h2>
   <p class="part-sub"><code>sql/00_init.sql</code>, <code>sql/00_reference.sql</code>, <code>sql/01_bronze.sql</code></p>
 
-  <p><b>Goal:</b> an exact copy of every source file inside SQL Server, with nothing changed. If something goes wrong
+  <p><b>Goal:</b> an exact copy of every file of <code>data/raw/</code> inside SQL Server, with nothing changed. If something goes wrong
     later, we can always go back to Bronze.</p>
   <ul>
     <li><code>00_init.sql</code> creates the database and 7 schemas (<code>ref</code>, <code>bronze</code>,
@@ -373,7 +373,7 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
       <code>audit.load_log</code>.</li>
     <li><code>00_reference.sql</code> creates <code>ref.country</code> and <code>ref.country_alias</code> and the
       procedure <code>ref.load_reference</code>.</li>
-    <li><code>01_bronze.sql</code> creates 6 tables (one per source), 6 load views and <code>bronze.load_bronze</code>.</li>
+    <li><code>01_bronze.sql</code> creates 4 tables (one per source), 4 load views and <code>bronze.load_bronze</code>.</li>
   </ul>
 
 <pre>CREATE TABLE bronze.wb_rainfall (
@@ -415,16 +415,14 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <tbody>
       <tr><td><code>fao_yield</code></td><td class="n">56,717</td><td>212 country names, 10 crops; 8 zero yields; 448 "China" rows</td></tr>
       <tr><td><code>wb_rainfall</code></td><td class="n">6,727</td><td>774 empty + 6 ".."; only 31 of 33 years</td></tr>
-      <tr><td><code>wb_temperature</code></td><td class="n">71,311</td><td>137 countries, 1743-2013; 2,547 empty</td></tr>
+      <tr><td><code>wb_temperature</code></td><td class="n">80,501</td><td>71,311 temperature records (137 countries, 2,547 empty) + 9,190 weather-only country-years</td></tr>
       <tr><td><code>fao_pesticides</code></td><td class="n">4,349</td><td>168 country names; no empty values</td></tr>
-      <tr><td><code>wb_climate</code></td><td class="n">53,874</td><td>246 codes x 3 variables x 73 years; no empty values</td></tr>
-      <tr><td><code>nasa_power</code></td><td class="n">27,504</td><td>191 capitals x 4 values x 36 years; no missing data</td></tr>
     </tbody>
   </table>
 
   <div class="box say">
     <div class="label">Say it like this</div>
-    <p>"Bronze is an exact copy of the six source files: one table per file, every column text so the load never fails.
+    <p>"Bronze is an exact copy of the four source files: one table per file, every column text so the load never fails.
       Each row records which file it came from and when. The procedure truncates each table, loads it with BULK INSERT
       and logs the result in <code>audit.load_log</code>. Nothing is cleaned here. Our two reference files are master
       data, so they are loaded the same way but into the <code>ref</code> schema."</p>
@@ -445,11 +443,9 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
       <tr><td><code>country</code>, <code>country_alias</code></td><td>a country / a spelling (from <code>ref</code>)</td><td class="n">210 / 41</td></tr>
       <tr><td><code>fao_yield</code></td><td>country x crop x year</td><td class="n">56,261</td></tr>
       <tr><td><code>wb_rainfall</code></td><td>country x year, complete 1985-2017</td><td class="n">6,336</td></tr>
-      <tr><td><code>wb_temperature</code></td><td>country x year (records averaged)</td><td class="n">27,479</td></tr>
+      <tr><td><code>wb_temperature</code></td><td>country x year: records averaged, humidity, wind speed, weather condition</td><td class="n">33,603</td></tr>
       <tr><td><code>fao_pesticides</code></td><td>country x year</td><td class="n">4,349</td></tr>
-      <tr><td><code>wb_climate</code></td><td>country x year: temperature, humidity, precipitation</td><td class="n">14,892</td></tr>
-      <tr><td><code>nasa_power</code></td><td>country x year: highest / lowest temperature, wind</td><td class="n">6,876</td></tr>
-      <tr><td><code>reject_log</code></td><td>one rejected row</td><td class="n">12,981</td></tr>
+      <tr><td><code>reject_log</code></td><td>one rejected row</td><td class="n">6,849</td></tr>
     </tbody>
   </table>
 
@@ -458,14 +454,14 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <li><b>Convert safely.</b> <code>TRY_CAST(NULLIF(TRIM(value), '') AS FLOAT)</code>: trim spaces, turn an empty string
       into NULL, then convert. TRY_CAST returns NULL instead of an error for a value like "..".</li>
     <li><b>One name per country.</b> Each spelling is replaced by its official name through the alias table ("Iran
-      (Islamic Republic of)" becomes "Iran"). The weather sources use ISO3 codes, matched to the country list.</li>
+      (Islamic Republic of)" becomes "Iran"). The weather columns use ISO3 codes, matched to the country list.</li>
     <li><b>Yield.</b> Keep only yields in hg/ha; remove the "China" total (448) and zero yields (8); keep one row per
       country, crop and year with <code>ROW_NUMBER()</code>; add the crop group.</li>
     <li><b>Rainfall.</b> Build every country x every year 1985-2017; where no valid value exists, use the country average
       and set <code>is_imputed = 1</code> (389 country-years), so filled values are never mistaken for measured ones.</li>
     <li><b>Temperature.</b> Average the city records of each country-year (68,764 records become 27,479 country-years).</li>
-    <li><b>Weather sources.</b> Reject codes outside the country list and out-of-range values, then pivot the rows
-      into columns: <code>MAX(CASE WHEN variable = 'tas' THEN value END) AS temp_c</code>, and so on.</li>
+    <li><b>Weather columns.</b> Reject weather-only rows with codes outside the country list, drop out-of-range values,
+      attach the weather once per country-year, and calculate the weather condition against the previous 30 years.</li>
   </ol>
 
   <h3>The proof that nothing is lost</h3>
@@ -474,10 +470,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <tbody>
       <tr><td>yield</td><td class="n">56,717</td><td class="n">56,261</td><td class="n">456</td><td>China total 448, zero yield 8</td></tr>
       <tr><td>rainfall (observed cells)</td><td class="n">6,727</td><td class="n">5,947</td><td class="n">780</td><td>empty or ".."</td></tr>
-      <tr><td>temperature (records)</td><td class="n">71,311</td><td class="n">68,764</td><td class="n">2,547</td><td>empty</td></tr>
+      <tr><td>temperature and weather</td><td class="n">80,501</td><td class="n">74,888</td><td class="n">5,613</td><td>empty temperature 2,547, region or territory code 3,066</td></tr>
       <tr><td>pesticides</td><td class="n">4,349</td><td class="n">4,349</td><td class="n">0</td><td></td></tr>
-      <tr><td>ERA5 climate (values)</td><td class="n">53,874</td><td class="n">44,676</td><td class="n">9,198</td><td>region or territory code</td></tr>
-      <tr><td>NASA weather (values)</td><td class="n">27,504</td><td class="n">27,504</td><td class="n">0</td><td></td></tr>
     </tbody>
   </table>
   <p>For every source, raw rows = kept + rejected. The check <code>raw_rows_equal_kept_rows_plus_rejects</code> proves it.
@@ -487,8 +481,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <div class="label">Say it like this</div>
     <p>"Silver cleans Bronze. We convert numbers with TRY_CAST so bad values become NULL instead of errors, map every
       country spelling to one name, remove the FAO China total and zero yields, keep one row per key, average the city
-      temperatures, fill missing rainfall years with a flag, and turn the weather files into one row per country-year.
-      Nothing is deleted silently: all 12,981 rejected rows are in the reject log with their reason."</p>
+      temperatures, fill missing rainfall years with a flag, and attach humidity, wind and the weather condition to each country-year.
+      Nothing is deleted silently: all 6,849 rejected rows are in the reject log with their reason."</p>
   </div>
 </section>
 
@@ -497,8 +491,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <h2><span class="num">8</span>Gold layer</h2>
   <p class="part-sub"><code>sql/03_gold.sql</code>, <code>sql/05_feature_views.sql</code></p>
 
-  <p><b>Grain:</b> one row per country x crop x year, 1990-2013. A row exists when the shock label and the four Kaggle
-    sources exist: <b>16,339 rows</b>, 119 countries, 10 crops. The weather sources add 13 columns to every row; they
+  <p><b>Grain:</b> one row per country x crop x year, 1990-2013. A row exists when the shock label and the four
+    sources exist: <b>16,339 rows</b>, 119 countries, 10 crops. The weather adds 13 columns to every row; they
     are joined with LEFT JOIN, so they never remove a row.</p>
 
   <figure>
@@ -527,9 +521,10 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
                        ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING) AS baseline
 <span class="c">-- the 5 years before this one, never the current year</span></pre>
       then the deviation, the label, and <code>LAG</code> for last year's result.</li>
-    <li><b>Weather:</b> anomalies against 1961-1990, and z-scores against the <b>previous 30 years</b>
-      (<code>ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING</code>). A z of +1 or more is Hot, -1 or less is Dry, and so on.</li>
-    <li><b>Join</b> the four Kaggle sources (INNER JOIN) and the two weather sources (LEFT JOIN), 1990-2013.</li>
+    <li><b>Weather:</b> anomalies against 1961-1990; the z-scores against the <b>previous 30 years</b>
+      (<code>ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING</code>) and the condition come from Silver. Temperature z of +1 or
+      more is Hot, -1 or less Cool; precipitation z of +1 or more is Wet, -1 or less Dry.</li>
+    <li><b>Join</b> the four sources (INNER JOIN) and the weather features (LEFT JOIN), 1990-2013.</li>
     <li><b>Build the dimensions</b> with surrogate keys (<code>ROW_NUMBER()</code>) and insert the fact rows.</li>
   </ol>
 
@@ -646,14 +641,15 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
 ├── START_HERE.bat           <span class="d">ONE CLICK: checks, builds the database, opens everything</span>
 ├── build_database.bat       <span class="d">builds only the database (needs sqlcmd)</span>
 ├── data/
-│   ├── raw/                 <span class="d">the 6 source files, unchanged</span>
+│   ├── raw/                 <span class="d">the 4 source files (temp.csv includes the weather)</span>
+│   ├── source/              <span class="d">the 3 downloads merged into raw/temp.csv, unchanged</span>
 │   ├── reference/           <span class="d">our 2 country files (schema ref)</span>
 │   └── exports/             <span class="d">Gold exported as CSV by the Python pipeline</span>
 ├── sql/
 │   ├── 00_init.sql          <span class="d">database, 7 schemas, audit.load_log</span>
 │   ├── 00_reference.sql     <span class="d">REF: country list + aliases</span>
-│   ├── 01_bronze.sql        <span class="d">BRONZE: 6 tables + bronze.load_bronze</span>
-│   ├── 02_silver.sql        <span class="d">SILVER: 8 tables + reject_log + silver.load_silver</span>
+│   ├── 01_bronze.sql        <span class="d">BRONZE: 4 tables + bronze.load_bronze</span>
+│   ├── 02_silver.sql        <span class="d">SILVER: 6 tables + reject_log + silver.load_silver</span>
 │   ├── 03_gold.sql          <span class="d">GOLD: 5 dimensions + fact + gold.load_gold</span>
 │   ├── 04_semantic.sql      <span class="d">metric catalog + metric views</span>
 │   ├── 05_feature_views.sql <span class="d">gold.vw_ml_dataset, gold.features_shock</span>
@@ -662,8 +658,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
 │   ├── demo_queries.sql     <span class="d">the queries to run during the presentation</span>
 │   └── run_all.sql          <span class="d">runs everything in order</span>
 ├── src/
-│   ├── ingest/              <span class="d">pipeline.py (same rules in Python), fetch_weather.py</span>
-│   ├── quality/             <span class="d">checks.sql (19 checks), profiling.sql, data_dictionary.py</span>
+│   ├── ingest/              <span class="d">pipeline.py (same rules in Python), build_temp_weather.py</span>
+│   ├── quality/             <span class="d">checks.sql (20 checks), profiling.sql, data_dictionary.py</span>
 │   ├── semantic/, mining/   <span class="d">metric validation, models and scoring</span>
 │   └── config.py, db.py     <span class="d">settings and database connection</span>
 ├── semantic/metrics.yml     <span class="d">the 9 business metrics</span>
@@ -692,7 +688,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <ol class="steps">
     <li>finds SQL Server (offers to install SQL Server Express if missing) and SSMS;</li>
     <li>copies the data files to <code>C:\AgriPulse\data</code>, a folder SQL Server can read;</li>
-    <li>builds and loads ref, Bronze, Silver and Gold, then runs the 19 quality checks;</li>
+    <li>builds and loads ref, Bronze, Silver and Gold, then runs the 20 quality checks;</li>
     <li>if Python is installed, validates the 9 metrics and writes the model's predictions;</li>
     <li>opens SSMS with the scripts, the three reports and the project folder.</li>
   </ol>
@@ -710,7 +706,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <table>
     <thead><tr><th style="width:24%">Required item</th><th style="width:36%">Open</th><th>Point to</th></tr></thead>
     <tbody>
-      <tr><td>Sources and datasets</td><td><code>docs/data_source_register.csv</code>, <code>data/raw</code></td><td>6 sources: links, rows, years</td></tr>
+      <tr><td>Sources and datasets</td><td><code>docs/data_source_register.csv</code>, <code>data/raw</code></td><td>4 sources: links, rows, years</td></tr>
       <tr><td>Idea and question</td><td><code>docs/PROJECT_SPEC.md</code></td><td>problem and the 3 questions</td></tr>
       <tr><td>Bronze script</td><td><code>sql/01_bronze.sql</code></td><td>text columns, provenance, BULK INSERT</td></tr>
       <tr><td>Bronze database</td><td>SSMS: <code>bronze.*</code> (6 tables)</td><td><code>SELECT TOP 10 * FROM bronze.fao_yield;</code></td></tr>
@@ -728,7 +724,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <table class="keep">
     <thead><tr><th style="width:12%">Person</th><th>Presents</th><th style="width:22%">Must know</th></tr></thead>
     <tbody>
-      <tr><td>1</td><td>The idea and the sources (story, questions, the six sources)</td><td>Parts 1, 2, 4</td></tr>
+      <tr><td>1</td><td>The idea and the sources (story, questions, the four sources)</td><td>Parts 1, 2, 4</td></tr>
       <tr><td>2</td><td>Bronze (script, database, report)</td><td>Part 6</td></tr>
       <tr><td>3</td><td>Silver (script, database, report, quality checks)</td><td>Part 7</td></tr>
       <tr><td>4</td><td>Gold (star schema, script, database, report, results)</td><td>Parts 8, 9</td></tr>
@@ -757,15 +753,16 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <div class="qa"><p class="q">What problem does your project solve?</p><p class="a">Detecting sharp crop-yield drops
     (yield shocks) from weather and input data, and finding which conditions go with shocks.</p></div>
   <div class="qa"><p class="q">Where does your data come from?</p><p class="a">Four files from the Kaggle Crop Yield
-    Prediction Dataset (FAO yields and pesticides, World Bank rainfall and temperature), ERA5 weather from the World Bank
-    Climate portal, and NASA POWER. Plus two reference files we wrote.</p></div>
-  <div class="qa"><p class="q">Why only 1990 to 2013?</p><p class="a">The four Kaggle sources overlap only there:
+    Prediction Dataset (FAO yields and pesticides, World Bank rainfall and temperature). Humidity and precipitation, added
+    to the temperature file, come from the World Bank Climate portal, and wind speed from NASA POWER; those two are not
+    on Kaggle. Plus two reference files we wrote.</p></div>
+  <div class="qa"><p class="q">Why only 1990 to 2013?</p><p class="a">The four sources overlap only there:
     pesticides start in 1990, temperature ends in 2013. Yield history from 1961 still gives 1990 its baseline.</p></div>
   <div class="qa"><p class="q">Why -15&nbsp;% and five years?</p><p class="a">-15&nbsp;% is a clearly harmful drop that
     still happens often enough to learn from (10&nbsp;% of crop-years); it is a parameter of <code>gold.load_gold</code>.
     Five years follows the recent level, because yields rise over time with better technology.</p></div>
   <div class="qa"><p class="q">Why are the reference files not in Bronze?</p><p class="a">They are master data written by
-    the team, not data sources. Bronze holds exactly the six sources; the reference lists sit in the <code>ref</code>
+    the team, not data sources. Bronze holds exactly the four sources; the reference lists sit in the <code>ref</code>
     schema.</p></div>
 
   <div class="qa-group">Bronze and Silver</div>
@@ -777,8 +774,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <div class="qa"><p class="q">What is the difference between CAST and TRY_CAST?</p><p class="a">CAST stops the load on a
     bad value; TRY_CAST returns NULL.</p></div>
   <div class="qa"><p class="q">How do you join sources that spell countries differently?</p><p class="a">With the alias
-    table: 41 spellings map to 210 official names. The weather sources use ISO3 codes, matched to the same list.</p></div>
-  <div class="qa"><p class="q">Do you delete bad data?</p><p class="a">Never silently. All 12,981 rejected rows are in
+    table: 41 spellings map to 210 official names. The weather columns use ISO3 codes, matched to the same list.</p></div>
+  <div class="qa"><p class="q">Do you delete bad data?</p><p class="a">Never silently. All 6,849 rejected rows are in
     <code>silver.reject_log</code> with table, key, column, value and reason, and a check proves raw rows = kept +
     rejected.</p></div>
   <div class="qa"><p class="q">How do you handle missing values?</p><p class="a">Rejected rows go to the reject log. Missing
@@ -793,8 +790,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     which foreign keys forbid. The check <code>fact_no_orphan_keys</code> verifies every key instead.</p></div>
   <div class="qa"><p class="q">How is the weather condition decided?</p><p class="a">The year's temperature and precipitation
     are compared with the country's previous 30 years in standard deviations: +1 or more is Hot or Wet, -1 or less is
-    Cool or Dry. Neither source reports a condition, so we derive it this way.</p></div>
-  <div class="qa"><p class="q">Why are only 119 countries in Gold?</p><p class="a">A crop-year needs all four Kaggle
+    Cool or Dry. No source reports a condition, so we calculate it this way.</p></div>
+  <div class="qa"><p class="q">Why are only 119 countries in Gold?</p><p class="a">A crop-year needs all four
     sources; 90 countries lack temperature, pesticide or rainfall data (for example Ethiopia and Nigeria).</p></div>
 
   <div class="qa-group">Analysis</div>
@@ -819,12 +816,12 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
       <table class="compact">
         <thead><tr><th>What</th><th class="n">Value</th></tr></thead>
         <tbody>
-          <tr><td>Sources / Bronze tables</td><td class="n">6 / 6</td></tr>
-          <tr><td>Raw rows in Bronze</td><td class="n">220,482</td></tr>
+          <tr><td>Sources / Bronze tables</td><td class="n">4 / 4</td></tr>
+          <tr><td>Raw rows in Bronze</td><td class="n">148,294</td></tr>
           <tr><td>Yield rows (raw)</td><td class="n">56,717</td></tr>
-          <tr><td>ERA5 / NASA rows</td><td class="n">53,874 / 27,504</td></tr>
+          <tr><td>Temperature + weather rows</td><td class="n">80,501</td></tr>
           <tr><td>Countries / aliases (ref)</td><td class="n">210 / 41</td></tr>
-          <tr><td>Rejected in Silver</td><td class="n">12,981</td></tr>
+          <tr><td>Rejected in Silver</td><td class="n">6,849</td></tr>
           <tr><td>China total / zero yields</td><td class="n">448 / 8</td></tr>
           <tr><td>Rainfall years imputed</td><td class="n">389</td></tr>
           <tr><td>Gold fact rows</td><td class="n">16,339</td></tr>
@@ -833,7 +830,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
           <tr><td>Dimensions</td><td class="n">5</td></tr>
           <tr><td>Weather conditions</td><td class="n">9</td></tr>
           <tr><td>Threshold / baseline</td><td class="n">-15&nbsp;% / 5 years</td></tr>
-          <tr><td>Quality checks / tests / metrics</td><td class="n">19 / 58 / 9</td></tr>
+          <tr><td>Quality checks / tests / metrics</td><td class="n">20 / 64 / 9</td></tr>
           <tr><td>Shock after a shock</td><td class="n">38.6&nbsp;%</td></tr>
           <tr><td>Dry / wet years</td><td class="n">13.7 / 7.1&nbsp;%</td></tr>
           <tr><td>Best model ROC-AUC</td><td class="n">0.784</td></tr>

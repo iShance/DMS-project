@@ -52,7 +52,7 @@
 
   <div class="box good">
     <div class="label">الجملة التي يجب أن تتذكرها</div>
-    <p>«نحمّل ستة مصادر بيانات عامة كما هي في طبقة Bronze، ثم ننظّفها ونوحّدها في Silver دون أن نفقد أي صف، ثم نبنيها في
+    <p>«نحمّل أربعة مصادر بيانات كما هي في طبقة Bronze، ثم ننظّفها ونوحّدها في Silver دون أن نفقد أي صف، ثم نبنيها في
       Gold على شكل مخطط نجمي فيه صف واحد لكل دولة ومحصول وسنة، ونسمّي السنة «صدمة» إذا كان المحصول أقل بـ 15% أو أكثر من
       متوسط السنوات الخمس السابقة.»</p>
   </div>
@@ -68,23 +68,23 @@
     <div class="label">قلها هكذا</div>
     <p>«اسم مشروعنا AgriPulse. الحكومات عادةً لا تعرف أن محصولًا انهار إلا بعد حدوثه. سؤالنا: هل نستطيع اكتشاف
       <b>صدمة المحصول</b>، أي هبوطًا حادًا في محصول دولة مقارنةً بسنواتها الأخيرة، من طقس الموسم ومن استخدام المبيدات؟</p>
-    <p>استخدمنا ستة مصادر عامة: المحصول والمبيدات من منظمة الفاو، والأمطار والحرارة من البنك الدولي، ومصدرين للطقس
-      نزّلناهما بأنفسنا: الحرارة والرطوبة والأمطار من بوابة المناخ في البنك الدولي، وسرعة الرياح وأعلى وأدنى حرارة من وكالة
-      ناسا. بنينا مستودع بيانات في SQL Server من ثلاث طبقات: Bronze تحفظ الملفات كما هي، وSilver تنظّفها وتسجّل كل صف
+    <p>استخدمنا أربعة مصادر: المحصول والمبيدات من منظمة الفاو، والأمطار والحرارة من البنك الدولي. وأضفنا إلى ملف الحرارة طقس
+      نفس الدولة والسنة: الرطوبة والأمطار من بوابة المناخ في البنك الدولي، وسرعة الرياح وأعلى وأدنى حرارة من وكالة ناسا،
+      وحالة الطقس التي نحسبها. بنينا مستودع بيانات في SQL Server من ثلاث طبقات: Bronze تحفظ الملفات كما هي، وSilver تنظّفها وتسجّل كل صف
       مرفوض، وGold مخطط نجمي فيه صف لكل دولة ومحصول وسنة.</p>
     <p>في Gold يوجد 16,339 صفًا من 119 دولة و10 محاصيل من 1990 إلى 2013، منها 10.2% صدمات. وفوق Gold أجرينا تحليلات
       OLAP وتنقيبًا في البيانات (data mining).»</p>
   </div>
 
   <div class="stats">
-    <div class="stat"><b>6</b><span>مصادر بيانات، لكل مصدر جدول في Bronze</span></div>
-    <div class="stat"><b>220,482</b><span>صفًا خامًا في Bronze</span></div>
+    <div class="stat"><b>4</b><span>مصادر بيانات، لكل مصدر جدول في Bronze</span></div>
+    <div class="stat"><b>148,294</b><span>صفًا خامًا في Bronze</span></div>
     <div class="stat"><b>16,339</b><span>صفًا في جدول الحقائق في Gold</span></div>
     <div class="stat"><b>10.2%</b><span>منها صدمات (1,667)</span></div>
     <div class="stat"><b>119</b><span>دولة</span></div>
     <div class="stat"><b>10</b><span>محاصيل (ذرة، قمح، أرز...)</span></div>
     <div class="stat"><b>1990-2013</b><span>السنوات المغطاة</span></div>
-    <div class="stat"><b>19 / 19</b><span>فحص جودة ناجح</span></div>
+    <div class="stat"><b>20 / 20</b><span>فحص جودة ناجح</span></div>
   </div>
 
   <h3>أسئلة البحث الثلاثة</h3>
@@ -106,7 +106,7 @@
   <table class="keep">
     <thead><tr><th style="width:14%">الطبقة</th><th style="width:30%">ما هي</th><th>في مشروعنا</th></tr></thead>
     <tbody>
-      <tr><td><b>Bronze</b></td><td>البيانات الخام منسوخة كما هي</td><td>6 جداول، جدول لكل ملف مصدر؛ كل الأعمدة نصية؛ كل صف يسجّل
+      <tr><td><b>Bronze</b></td><td>البيانات الخام منسوخة كما هي</td><td>4 جداول، جدول لكل ملف مصدر؛ كل الأعمدة نصية؛ كل صف يسجّل
         ملفه ووقت تحميله</td></tr>
       <tr><td><b>Silver</b></td><td>بيانات نظيفة بأنواع صحيحة ومتسقة</td><td>تصحيح الأنواع، توحيد أسماء الدول، حذف التكرار، ملء
         الفجوات؛ والصفوف المرفوضة تذهب إلى سجل المرفوضات</td></tr>
@@ -244,7 +244,7 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
       <tr><td><b>BULK INSERT</b></td><td>تحميل سريع لملف كامل في جدول</td><td>تحميل Bronze</td></tr>
       <tr><td><b>TRY_CAST</b></td><td>تحويل القيمة؛ يعطي NULL بدل الخطأ إذا فشل</td><td>تحويل الأنواع في Silver</td></tr>
       <tr><td><b>Window function</b></td><td>حساب على صفوف مرتبطة: LAG وAVG() OVER وROW_NUMBER</td><td>محصول السنة الماضية، خط الأساس، التكرار</td></tr>
-      <tr><td><b>Pivot</b></td><td>تحويل الصفوف إلى أعمدة</td><td>مصادر الطقس في Silver، وتحليلات OLAP</td></tr>
+      <tr><td><b>Pivot</b></td><td>تحويل الصفوف إلى أعمدة</td><td>ملفات الطقس عند بناء <code>temp.csv</code>، وتحليلات OLAP</td></tr>
     </tbody>
   </table>
 
@@ -267,21 +267,21 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
 <!-- ============================================================ 4 -->
 <section class="part flow">
   <h2><span class="num">4</span>مصادر البيانات</h2>
-  <p class="part-sub">ستة مصادر محفوظة كما هي في <code>data/raw/</code>. كل التفاصيل في <code>docs/data_source_register.csv</code>.</p>
+  <p class="part-sub">أربعة مصادر في <code>data/raw/</code>، لكل مصدر جدول في Bronze. كل التفاصيل في <code>docs/data_source_register.csv</code>.</p>
 
   <table>
     <thead><tr><th>الملف</th><th>الناشر</th><th>الصف الواحد هو</th><th class="n">الصفوف</th><th>السنوات</th></tr></thead>
     <tbody>
       <tr><td><code>yield.csv</code></td><td>الفاو (عبر Kaggle)</td><td>محصول محصول واحد لدولة وسنة</td><td class="n">56,717</td><td>1961-2016</td></tr>
       <tr><td><code>rainfall.csv</code></td><td>البنك الدولي (عبر Kaggle)</td><td>متوسط الأمطار لدولة وسنة</td><td class="n">6,727</td><td>1985-2017</td></tr>
-      <tr><td><code>temp.csv</code></td><td>البنك الدولي (عبر Kaggle)</td><td>قراءة حرارة لمدينة أو محطة</td><td class="n">71,311</td><td>1743-2013</td></tr>
+      <tr><td><code>temp.csv</code> <span class="tag new">طقس</span></td><td>البنك الدولي (عبر Kaggle) + بوابة المناخ (ERA5) + NASA POWER</td><td>قراءة حرارة لمدينة أو محطة، مع رطوبة ورياح وحالة طقس الدولة في تلك السنة</td><td class="n">80,501</td><td>1743-2022</td></tr>
       <tr><td><code>pesticides.csv</code></td><td>الفاو (عبر Kaggle)</td><td>استخدام المبيدات لدولة وسنة</td><td class="n">4,349</td><td>1990-2016</td></tr>
-      <tr><td><code>climate_era5.csv</code> <span class="tag new">طقس</span></td><td>بوابة المناخ في البنك الدولي (ERA5)</td><td>الحرارة أو الرطوبة أو الأمطار لدولة وسنة، متوسط على مساحة الدولة كلها</td><td class="n">53,874</td><td>1950-2022</td></tr>
-      <tr><td><code>weather_nasa_power.csv</code> <span class="tag new">طقس</span></td><td>NASA POWER</td><td>أعلى / أدنى حرارة أو سرعة الرياح في سنة، في العاصمة</td><td class="n">27,504</td><td>1981-2016</td></tr>
     </tbody>
   </table>
-  <p class="small">الأربعة الأولى من مجموعة بيانات Kaggle باسم «Crop Yield Prediction Dataset». ملفا الطقس نُزّلا بتاريخ 2026-11-29
-    بالأمر <code>python -m src.ingest.fetch_weather</code>.</p>
+  <p class="small">المحصول والأمطار والحرارة والمبيدات من مجموعة بيانات Kaggle باسم «Crop Yield Prediction Dataset». أما الرطوبة والأمطار
+    السنوية (البنك الدولي، من 1950) وسرعة الرياح (ناسا، من 1981) فليست على Kaggle: نُزّلت بتاريخ 2026-11-29 ودُمجت في
+    <code>temp.csv</code> بالأمر <code>python -m src.ingest.build_temp_weather</code>. والملفات الأصلية الثلاثة محفوظة كما هي في
+    <code>data/source/</code>.</p>
 
   <p><b>10 محاصيل</b> في أربع مجموعات: الحبوب (ذرة، قمح، أرز، ذرة رفيعة)، الجذور والدرنات (بطاطس، بطاطا حلوة، كسافا، يام)،
     البذور الزيتية (فول الصويا)، الفواكه النشوية (موز الطبخ).</p>
@@ -290,7 +290,7 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
   <p>كل مصدر يكتب أسماء الدول بطريقة مختلفة («Iran (Islamic Republic of)» مقابل «Iran»، و«China, mainland» مقابل «China»).
     إذا لم تتطابق الأسماء لا يمكن ربط المصادر. لذلك نحتفظ بقائمة رسمية (210 دول مع رمز ISO3 والمنطقة) و41 اسمًا بديلًا يربط كل
     كتابة أخرى بالاسم الرسمي. هذه <b>بيانات مرجعية</b> كتبها الفريق وليست مصادر بيانات، لذلك لها schema خاص هو
-    <code>ref</code>. ولهذا في Bronze ستة جداول بالضبط لستة مصادر.</p>
+    <code>ref</code>. ولهذا في Bronze أربعة جداول بالضبط لأربعة مصادر.</p>
 
   <h3>مشاكل وجدناها في البيانات الخام</h3>
   <table>
@@ -302,15 +302,15 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
       <tr><td>أمطار Kaggle تكرر نفس القيمة كل سنة</td><td>188 من 192 دولة</td><td>تبقى كمستوى جفاف عام؛ وERA5 يعطي القيم السنوية</td></tr>
       <tr><td>أكثر من قراءة حرارة لنفس الدولة والسنة</td><td>حتى 52</td><td>نأخذ متوسطها</td></tr>
       <tr><td>قيم حرارة فارغة</td><td>2,547 صفًا</td><td>تُرفض</td></tr>
-      <tr><td>ملف ERA5 يشمل مناطق وأقاليم (مثل أروبا)</td><td>42 رمزًا، 9,198 صفًا</td><td>تُرفض (ليست في قائمة الدول)</td></tr>
-      <tr><td>ملفات الطقس فيها صف لكل متغير</td><td>3-4 صفوف لكل دولة وسنة</td><td>تُحوَّل إلى صف واحد لكل دولة وسنة</td></tr>
+      <tr><td>بيانات ERA5 تشمل مناطق وأقاليم (مثل أروبا)</td><td>42 رمزًا، 3,066 صفًا</td><td>تُرفض (ليست في قائمة الدول)</td></tr>
+      <tr><td>الطقس متوفر لبعض السنوات فقط</td><td>الرطوبة من 1950، والرياح من 1981</td><td>تبقى NULL ولا نخترع قيمًا؛ والسنوات 1990-2013 كاملة لدول Gold</td></tr>
     </tbody>
   </table>
 
   <div class="box say">
     <div class="label">قلها هكذا</div>
-    <p>«لدينا ستة مصادر: المحصول والمبيدات من الفاو، والأمطار والحرارة من البنك الدولي عبر Kaggle، ومصدران للطقس نزّلناهما:
-      متوسطات ERA5 للدولة للحرارة والرطوبة والأمطار، وبيانات ناسا لأعلى وأدنى حرارة والرياح. وملفان مرجعيان كتبناهما لتوحيد
+    <p>«لدينا أربعة مصادر: المحصول والمبيدات من الفاو، والأمطار والحرارة من البنك الدولي عبر Kaggle. وأضفنا إلى ملف الحرارة طقسًا
+      نزّلناه: متوسطات ERA5 للدولة للرطوبة والأمطار، وبيانات ناسا للرياح وأعلى وأدنى حرارة. وملفان مرجعيان كتبناهما لتوحيد
       أسماء الدول؛ هما بيانات مرجعية، لذلك وضعناهما في schema خاص، لا في Bronze.»</p>
   </div>
 </section>
@@ -322,11 +322,11 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
     شيء.</p>
 
   <div class="flow-diagram">
-    <div class="stage files"><h4>الملفات</h4><code>data/raw/</code> 6 ملفات CSV<small><code>data/reference/</code> ملفان</small></div>
+    <div class="stage files"><h4>الملفات</h4><code>data/raw/</code> 4 ملفات CSV<small><code>data/reference/</code> ملفان</small></div>
     <div class="arrow">&#8592;</div>
-    <div class="stage bronze"><h4>Bronze</h4>6 جداول، كلها نص، مع الملف ووقت التحميل<small>220,482 صفًا<br>(و<code>ref</code>: 251)</small></div>
+    <div class="stage bronze"><h4>Bronze</h4>4 جداول، كلها نص، مع الملف ووقت التحميل<small>148,294 صفًا<br>(و<code>ref</code>: 251)</small></div>
     <div class="arrow">&#8592;</div>
-    <div class="stage silver"><h4>Silver</h4>أنواع صحيحة، أسماء موحدة، بلا تكرار، فجوات مملوءة<small>المرفوضات: 12,981</small></div>
+    <div class="stage silver"><h4>Silver</h4>أنواع صحيحة، أسماء موحدة، بلا تكرار، فجوات مملوءة<small>المرفوضات: 6,849</small></div>
     <div class="arrow">&#8592;</div>
     <div class="stage gold"><h4>Gold</h4>مخطط نجمي: حقائق + 5 أبعاد<small>16,339 صفًا</small></div>
     <div class="arrow">&#8592;</div>
@@ -364,13 +364,13 @@ label     = -60.9 % is -15 % or worse  ->  is_shock = 1</pre>
   <h2><span class="num">6</span>طبقة Bronze</h2>
   <p class="part-sub"><code>sql/00_init.sql</code>، <code>sql/00_reference.sql</code>، <code>sql/01_bronze.sql</code></p>
 
-  <p><b>الهدف:</b> نسخة مطابقة لكل ملف مصدر داخل SQL Server، دون تغيير أي شيء. إذا حدث خطأ لاحقًا نعود دائمًا إلى Bronze.</p>
+  <p><b>الهدف:</b> نسخة مطابقة لكل ملف في <code>data/raw/</code> داخل SQL Server، دون تغيير أي شيء. إذا حدث خطأ لاحقًا نعود دائمًا إلى Bronze.</p>
   <ul>
     <li><code>00_init.sql</code> ينشئ قاعدة البيانات و7 schemas (<code>ref</code>، <code>bronze</code>، <code>silver</code>،
       <code>gold</code>، <code>semantic</code>، <code>ml</code>، <code>audit</code>) وجدول <code>audit.load_log</code>.</li>
     <li><code>00_reference.sql</code> ينشئ <code>ref.country</code> و<code>ref.country_alias</code> والإجراء
       <code>ref.load_reference</code>.</li>
-    <li><code>01_bronze.sql</code> ينشئ 6 جداول (جدول لكل مصدر) و6 views للتحميل والإجراء <code>bronze.load_bronze</code>.</li>
+    <li><code>01_bronze.sql</code> ينشئ 4 جداول (جدول لكل مصدر) و4 views للتحميل والإجراء <code>bronze.load_bronze</code>.</li>
   </ul>
 
 <pre>CREATE TABLE bronze.wb_rainfall (
@@ -411,16 +411,14 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <tbody>
       <tr><td><code>fao_yield</code></td><td class="n">56,717</td><td>212 اسم دولة، 10 محاصيل؛ 8 محاصيل صفرية؛ 448 صف «China»</td></tr>
       <tr><td><code>wb_rainfall</code></td><td class="n">6,727</td><td>774 فارغة و6 «..»؛ 31 سنة فقط من 33</td></tr>
-      <tr><td><code>wb_temperature</code></td><td class="n">71,311</td><td>137 دولة، 1743-2013؛ 2,547 فارغة</td></tr>
+      <tr><td><code>wb_temperature</code></td><td class="n">80,501</td><td>71,311 قراءة حرارة (137 دولة، 2,547 فارغة) + 9,190 دولة-سنة للطقس فقط</td></tr>
       <tr><td><code>fao_pesticides</code></td><td class="n">4,349</td><td>168 اسم دولة؛ لا قيم فارغة</td></tr>
-      <tr><td><code>wb_climate</code></td><td class="n">53,874</td><td>246 رمزًا × 3 متغيرات × 73 سنة؛ لا قيم فارغة</td></tr>
-      <tr><td><code>nasa_power</code></td><td class="n">27,504</td><td>191 عاصمة × 4 قيم × 36 سنة؛ لا بيانات ناقصة</td></tr>
     </tbody>
   </table>
 
   <div class="box say">
     <div class="label">قلها هكذا</div>
-    <p>«Bronze نسخة مطابقة لملفات المصادر الستة: جدول لكل ملف، وكل الأعمدة نصية حتى لا يفشل التحميل أبدًا. كل صف يسجّل ملفه
+    <p>«Bronze نسخة مطابقة لملفات المصادر الأربعة: جدول لكل ملف، وكل الأعمدة نصية حتى لا يفشل التحميل أبدًا. كل صف يسجّل ملفه
       ووقت تحميله. الإجراء يفرّغ كل جدول ويحمّله بـ BULK INSERT ويسجّل النتيجة في <code>audit.load_log</code>. لا ننظّف شيئًا
       هنا. أما ملفانا المرجعيان فهما بيانات مرجعية، فيُحمَّلان بنفس الطريقة لكن في schema <code>ref</code>.»</p>
   </div>
@@ -440,11 +438,9 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
       <tr><td><code>country</code>، <code>country_alias</code></td><td>دولة / طريقة كتابة (من <code>ref</code>)</td><td class="n">210 / 41</td></tr>
       <tr><td><code>fao_yield</code></td><td>دولة × محصول × سنة</td><td class="n">56,261</td></tr>
       <tr><td><code>wb_rainfall</code></td><td>دولة × سنة، كاملة 1985-2017</td><td class="n">6,336</td></tr>
-      <tr><td><code>wb_temperature</code></td><td>دولة × سنة (متوسط القراءات)</td><td class="n">27,479</td></tr>
+      <tr><td><code>wb_temperature</code></td><td>دولة × سنة: متوسط القراءات، والرطوبة، وسرعة الرياح، وحالة الطقس</td><td class="n">33,603</td></tr>
       <tr><td><code>fao_pesticides</code></td><td>دولة × سنة</td><td class="n">4,349</td></tr>
-      <tr><td><code>wb_climate</code></td><td>دولة × سنة: الحرارة والرطوبة والأمطار</td><td class="n">14,892</td></tr>
-      <tr><td><code>nasa_power</code></td><td>دولة × سنة: أعلى / أدنى حرارة والرياح</td><td class="n">6,876</td></tr>
-      <tr><td><code>reject_log</code></td><td>صف مرفوض</td><td class="n">12,981</td></tr>
+      <tr><td><code>reject_log</code></td><td>صف مرفوض</td><td class="n">6,849</td></tr>
     </tbody>
   </table>
 
@@ -453,14 +449,14 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <li><b>تحويل آمن.</b> <code>TRY_CAST(NULLIF(TRIM(value), '') AS FLOAT)</code>: نحذف المسافات، ونحوّل النص الفارغ إلى NULL،
       ثم نحوّل. TRY_CAST يعطي NULL بدل الخطأ لقيمة مثل «..».</li>
     <li><b>اسم واحد لكل دولة.</b> كل طريقة كتابة تُستبدل باسمها الرسمي عبر جدول الأسماء البديلة («Iran (Islamic Republic of)»
-      تصبح «Iran»). ومصادر الطقس تستخدم رموز ISO3 وتُربط بقائمة الدول.</li>
+      تصبح «Iran»). وأعمدة الطقس تستخدم رموز ISO3 وتُربط بقائمة الدول.</li>
     <li><b>المحصول.</b> نُبقي المحصول بوحدة hg/ha فقط؛ نحذف مجموع «China» (448) والمحاصيل الصفرية (8)؛ صف واحد لكل دولة ومحصول
       وسنة بـ <code>ROW_NUMBER()</code>؛ ونضيف مجموعة المحصول.</li>
     <li><b>الأمطار.</b> نبني كل دولة × كل سنة من 1985 إلى 2017؛ وإذا لم توجد قيمة صحيحة نضع متوسط الدولة مع
       <code>is_imputed = 1</code> (389 سنة)، حتى لا تُخلط القيمة المقدَّرة بالمقاسة.</li>
     <li><b>الحرارة.</b> متوسط قراءات المدن لكل دولة وسنة (68,764 قراءة تصبح 27,479 دولة-سنة).</li>
-    <li><b>مصادر الطقس.</b> نرفض الرموز الخارجة عن قائمة الدول والقيم غير المنطقية، ثم نحوّل الصفوف إلى أعمدة:
-      <code>MAX(CASE WHEN variable = 'tas' THEN value END) AS temp_c</code> وهكذا.</li>
+    <li><b>أعمدة الطقس.</b> نرفض صفوف الطقس التي رموزها خارج قائمة الدول، ونستبعد القيم غير المنطقية، ونضيف الطقس مرة واحدة لكل
+      دولة وسنة، ثم نحسب حالة الطقس مقارنةً بالسنوات الثلاثين السابقة.</li>
   </ol>
 
   <h3>الدليل على أنه لم يضِع شيء</h3>
@@ -469,10 +465,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <tbody>
       <tr><td>المحصول</td><td class="n">56,717</td><td class="n">56,261</td><td class="n">456</td><td>مجموع الصين 448، صفري 8</td></tr>
       <tr><td>الأمطار (الخلايا المقاسة)</td><td class="n">6,727</td><td class="n">5,947</td><td class="n">780</td><td>فارغ أو «..»</td></tr>
-      <tr><td>الحرارة (القراءات)</td><td class="n">71,311</td><td class="n">68,764</td><td class="n">2,547</td><td>فارغ</td></tr>
+      <tr><td>الحرارة والطقس</td><td class="n">80,501</td><td class="n">74,888</td><td class="n">5,613</td><td>حرارة فارغة 2,547، رمز منطقة أو إقليم 3,066</td></tr>
       <tr><td>المبيدات</td><td class="n">4,349</td><td class="n">4,349</td><td class="n">0</td><td></td></tr>
-      <tr><td>مناخ ERA5 (القيم)</td><td class="n">53,874</td><td class="n">44,676</td><td class="n">9,198</td><td>رمز منطقة أو إقليم</td></tr>
-      <tr><td>طقس ناسا (القيم)</td><td class="n">27,504</td><td class="n">27,504</td><td class="n">0</td><td></td></tr>
     </tbody>
   </table>
   <p>لكل مصدر: الخام = المحفوظ + المرفوض. والفحص <code>raw_rows_equal_kept_rows_plus_rejects</code> يثبت ذلك. والقيمة الخام
@@ -482,7 +476,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
     <div class="label">قلها هكذا</div>
     <p>«Silver تنظّف Bronze. نحوّل الأرقام بـ TRY_CAST فتصبح القيم الخاطئة NULL بدل الأخطاء، ونوحّد أسماء الدول، ونحذف مجموع
       الصين والمحاصيل الصفرية، ونبقي صفًا واحدًا لكل مفتاح، ونأخذ متوسط قراءات الحرارة، ونملأ سنوات الأمطار الناقصة مع علامة،
-      ونحوّل ملفات الطقس إلى صف لكل دولة وسنة. لا نحذف شيئًا بصمت: كل الـ 12,981 صفًا المرفوضة في سجل المرفوضات مع سببها.»</p>
+      ونضيف الرطوبة والرياح وحالة الطقس لكل دولة وسنة. لا نحذف شيئًا بصمت: كل الـ 6,849 صفًا المرفوضة في سجل المرفوضات مع سببها.»</p>
   </div>
 </section>
 
@@ -491,8 +485,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <h2><span class="num">8</span>طبقة Gold</h2>
   <p class="part-sub"><code>sql/03_gold.sql</code>، <code>sql/05_feature_views.sql</code></p>
 
-  <p><b>الحبيبية:</b> صف واحد لكل دولة × محصول × سنة، 1990-2013. يوجد الصف إذا توفرت علامة الصدمة ومصادر Kaggle الأربعة:
-    <b>16,339 صفًا</b>، 119 دولة، 10 محاصيل. مصادر الطقس تضيف 13 عمودًا لكل صف، وتُربط بـ LEFT JOIN فلا تحذف أي صف.</p>
+  <p><b>الحبيبية:</b> صف واحد لكل دولة × محصول × سنة، 1990-2013. يوجد الصف إذا توفرت علامة الصدمة والمصادر الأربعة:
+    <b>16,339 صفًا</b>، 119 دولة، 10 محاصيل. الطقس يضيف 13 عمودًا لكل صف، ويُربط بـ LEFT JOIN فلا يحذف أي صف.</p>
 
   <figure>
     <img src="img/star_schema.png" alt="المخطط النجمي" style="max-height:118mm">
@@ -520,9 +514,10 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
                        ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING) AS baseline
 <span class="c">-- the 5 years before this one, never the current year</span></pre>
       ثم الانحراف، والعلامة، و<code>LAG</code> لنتيجة السنة الماضية.</li>
-    <li><b>الطقس:</b> الانحرافات عن 1961-1990، والدرجات المعيارية مقارنة بـ <b>السنوات الثلاثين السابقة</b>
-      (<code>ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING</code>). درجة +1 أو أكثر = حار، و-1 أو أقل = جاف، وهكذا.</li>
-    <li><b>الربط:</b> مصادر Kaggle الأربعة بـ INNER JOIN ومصدرا الطقس بـ LEFT JOIN، للسنوات 1990-2013.</li>
+    <li><b>الطقس:</b> الانحرافات عن 1961-1990؛ أما الدرجات المعيارية مقارنة بـ <b>السنوات الثلاثين السابقة</b>
+      (<code>ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING</code>) وحالة الطقس فتأتي من Silver. درجة الحرارة المعيارية +1 أو أكثر =
+      حار، و-1 أو أقل = بارد؛ ودرجة الأمطار +1 أو أكثر = ممطر، و-1 أو أقل = جاف.</li>
+    <li><b>الربط:</b> المصادر الأربعة بـ INNER JOIN وأعمدة الطقس بـ LEFT JOIN، للسنوات 1990-2013.</li>
     <li><b>بناء الأبعاد</b> بمفاتيح بديلة (<code>ROW_NUMBER()</code>) ثم إدخال صفوف الحقائق.</li>
   </ol>
 
@@ -638,20 +633,21 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
       <tr><td><code>README.md</code></td><td>ابدأ هنا: الملخص، قائمة التقييم، طريقة التشغيل</td></tr>
       <tr><td><code>START_HERE.bat</code></td><td><b>نقرة واحدة:</b> يفحص ويبني قاعدة البيانات ويفتح كل شيء</td></tr>
       <tr><td><code>build_database.bat</code></td><td>يبني قاعدة البيانات فقط (يحتاج sqlcmd)</td></tr>
-      <tr><td><code>data/raw/</code></td><td>ملفات المصادر الستة كما هي</td></tr>
+      <tr><td><code>data/raw/</code></td><td>ملفات المصادر الأربعة (<code>temp.csv</code> فيها الطقس)</td></tr>
+      <tr><td><code>data/source/</code></td><td>الملفات الثلاثة الأصلية المدمجة في <code>raw/temp.csv</code>، كما هي</td></tr>
       <tr><td><code>data/reference/</code></td><td>ملفا الدول (schema ref)</td></tr>
       <tr><td><code>data/exports/</code></td><td>Gold محفوظة كملفات CSV من خط معالجة Python</td></tr>
       <tr><td><code>sql/00_init.sql</code></td><td>قاعدة البيانات، 7 schemas، <code>audit.load_log</code></td></tr>
       <tr><td><code>sql/00_reference.sql</code></td><td>REF: قائمة الدول والأسماء البديلة</td></tr>
-      <tr><td><code>sql/01_bronze.sql</code></td><td>BRONZE: 6 جداول + <code>bronze.load_bronze</code></td></tr>
-      <tr><td><code>sql/02_silver.sql</code></td><td>SILVER: 8 جداول + سجل المرفوضات + <code>silver.load_silver</code></td></tr>
+      <tr><td><code>sql/01_bronze.sql</code></td><td>BRONZE: 4 جداول + <code>bronze.load_bronze</code></td></tr>
+      <tr><td><code>sql/02_silver.sql</code></td><td>SILVER: 6 جداول + سجل المرفوضات + <code>silver.load_silver</code></td></tr>
       <tr><td><code>sql/03_gold.sql</code></td><td>GOLD: 5 أبعاد + جدول الحقائق + <code>gold.load_gold</code></td></tr>
       <tr><td><code>sql/04</code> ... <code>07_*.sql</code></td><td>المقاييس، views التحليل، OLAP، جداول تنبؤات النموذج</td></tr>
       <tr><td><code>sql/demo_queries.sql</code></td><td>الاستعلامات التي نشغّلها أثناء العرض</td></tr>
-      <tr><td><code>src/</code></td><td>نفس القواعد في Python، جلب الطقس، 19 فحص جودة، النماذج</td></tr>
+      <tr><td><code>src/</code></td><td>نفس القواعد في Python، دمج الطقس، 20 فحص جودة، النماذج</td></tr>
       <tr><td><code>semantic/metrics.yml</code></td><td>المقاييس التسعة</td></tr>
       <tr><td><code>notebooks/</code></td><td>01 الاستكشاف وOLAP، 02 التصنيف، 03 قواعد الارتباط</td></tr>
-      <tr><td><code>tests/</code></td><td>58 اختبارًا آليًا (pytest)</td></tr>
+      <tr><td><code>tests/</code></td><td>64 اختبارًا آليًا (pytest)</td></tr>
       <tr><td><code>reports/</code></td><td><code>findings.md</code>، 17 شكلًا، جداول النتائج</td></tr>
       <tr><td><code>docs/</code></td><td>تقارير الطبقات الثلاث، <code>PROJECT_SPEC.md</code>، سجل المصادر، قاموس البيانات، هذا الدليل</td></tr>
     </tbody>
@@ -674,7 +670,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <ol class="steps">
     <li>يجد SQL Server (ويعرض تثبيت SQL Server Express إن لم يوجد) وبرنامج SSMS؛</li>
     <li>ينسخ ملفات البيانات إلى <code>C:\AgriPulse\data</code>، وهو مجلد يستطيع SQL Server قراءته؛</li>
-    <li>يبني ref وBronze وSilver وGold ويحمّلها، ثم يشغّل فحوص الجودة التسعة عشر؛</li>
+    <li>يبني ref وBronze وSilver وGold ويحمّلها، ثم يشغّل فحوص الجودة العشرين؛</li>
     <li>إذا كان Python مثبتًا، يتحقق من المقاييس التسعة ويكتب تنبؤات النموذج؛</li>
     <li>يفتح SSMS مع السكربتات والتقارير الثلاثة ومجلد المشروع.</li>
   </ol>
@@ -692,7 +688,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <table>
     <thead><tr><th style="width:24%">العنصر المطلوب</th><th style="width:36%">افتح</th><th>أشِر إلى</th></tr></thead>
     <tbody>
-      <tr><td>المصادر والبيانات</td><td><code>docs/data_source_register.csv</code>، <code>data/raw</code></td><td>6 مصادر: الروابط، الصفوف، السنوات</td></tr>
+      <tr><td>المصادر والبيانات</td><td><code>docs/data_source_register.csv</code>، <code>data/raw</code></td><td>4 مصادر: الروابط، الصفوف، السنوات</td></tr>
       <tr><td>الفكرة والسؤال</td><td><code>docs/PROJECT_SPEC.md</code></td><td>المشكلة والأسئلة الثلاثة</td></tr>
       <tr><td>سكربت Bronze</td><td><code>sql/01_bronze.sql</code></td><td>أعمدة نصية، الأصل، BULK INSERT</td></tr>
       <tr><td>قاعدة Bronze</td><td>SSMS: <code>bronze.*</code> (6 جداول)</td><td><code>SELECT TOP 10 * FROM bronze.fao_yield;</code></td></tr>
@@ -710,7 +706,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <table class="keep">
     <thead><tr><th style="width:12%">الشخص</th><th>يعرض</th><th style="width:22%">يجب أن يعرف</th></tr></thead>
     <tbody>
-      <tr><td>1</td><td>الفكرة والمصادر (القصة، الأسئلة، المصادر الستة)</td><td>الأجزاء 1، 2، 4</td></tr>
+      <tr><td>1</td><td>الفكرة والمصادر (القصة، الأسئلة، المصادر الأربعة)</td><td>الأجزاء 1، 2، 4</td></tr>
       <tr><td>2</td><td>Bronze (السكربت، القاعدة، التقرير)</td><td>الجزء 6</td></tr>
       <tr><td>3</td><td>Silver (السكربت، القاعدة، التقرير، فحوص الجودة)</td><td>الجزء 7</td></tr>
       <tr><td>4</td><td>Gold (المخطط النجمي، السكربت، القاعدة، التقرير، النتائج)</td><td>الأجزاء 8، 9</td></tr>
@@ -739,15 +735,15 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <div class="qa"><p class="q">ما المشكلة التي يحلها مشروعكم؟</p><p class="a">اكتشاف الهبوط الحاد في المحاصيل (صدمات المحصول) من
     بيانات الطقس والمدخلات، ومعرفة الظروف التي تصاحب الصدمات.</p></div>
   <div class="qa"><p class="q">من أين بياناتكم؟</p><p class="a">أربعة ملفات من مجموعة Kaggle «Crop Yield Prediction Dataset»
-    (المحصول والمبيدات من الفاو، والأمطار والحرارة من البنك الدولي)، وطقس ERA5 من بوابة المناخ في البنك الدولي، وNASA POWER.
-    بالإضافة إلى ملفين مرجعيين كتبناهما.</p></div>
-  <div class="qa"><p class="q">لماذا 1990 إلى 2013 فقط؟</p><p class="a">مصادر Kaggle الأربعة لا تتداخل إلا في هذه الفترة: المبيدات
+    (المحصول والمبيدات من الفاو، والأمطار والحرارة من البنك الدولي). أما الرطوبة والأمطار السنوية المضافة إلى ملف الحرارة فمن
+    بوابة المناخ في البنك الدولي، وسرعة الرياح من NASA POWER، وهاتان ليستا على Kaggle. بالإضافة إلى ملفين مرجعيين كتبناهما.</p></div>
+  <div class="qa"><p class="q">لماذا 1990 إلى 2013 فقط؟</p><p class="a">المصادر الأربعة لا تتداخل إلا في هذه الفترة: المبيدات
     تبدأ 1990 والحرارة تنتهي 2013. وتاريخ المحصول منذ 1961 يعطي سنة 1990 خط أساسها.</p></div>
   <div class="qa"><p class="q">لماذا -15% وخمس سنوات؟</p><p class="a">-15% هبوط ضار بوضوح لكنه يتكرر بما يكفي للتعلم منه (10% من
     الصفوف)، وهو معامل في <code>gold.load_gold</code> يمكن تغييره. وخمس سنوات تتبع المستوى الحديث، لأن المحاصيل ترتفع مع
     الزمن بتحسن التقنية.</p></div>
   <div class="qa"><p class="q">لماذا الملفات المرجعية ليست في Bronze؟</p><p class="a">لأنها بيانات مرجعية كتبها الفريق وليست مصادر
-    بيانات. Bronze فيها المصادر الستة بالضبط، والقوائم المرجعية في schema <code>ref</code>.</p></div>
+    بيانات. Bronze فيها المصادر الأربعة بالضبط، والقوائم المرجعية في schema <code>ref</code>.</p></div>
 
   <div class="qa-group">Bronze و Silver</div>
   <div class="qa"><p class="q">لماذا ثلاث طبقات بدل تحميل البيانات نظيفة مباشرة؟</p><p class="a">Bronze تحفظ البيانات الأصلية،
@@ -757,8 +753,8 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <div class="qa"><p class="q">ما الفرق بين CAST و TRY_CAST؟</p><p class="a">CAST يوقف التحميل عند قيمة خاطئة؛ TRY_CAST يعطي
     NULL.</p></div>
   <div class="qa"><p class="q">كيف تربطون مصادر تكتب أسماء الدول بطرق مختلفة؟</p><p class="a">بجدول الأسماء البديلة: 41 طريقة
-    كتابة تُربط بـ 210 أسماء رسمية. ومصادر الطقس تستخدم رموز ISO3 وتُربط بنفس القائمة.</p></div>
-  <div class="qa"><p class="q">هل تحذفون البيانات الخاطئة؟</p><p class="a">ليس بصمت أبدًا. كل الـ 12,981 صفًا المرفوضة في
+    كتابة تُربط بـ 210 أسماء رسمية. وأعمدة الطقس تستخدم رموز ISO3 وتُربط بنفس القائمة.</p></div>
+  <div class="qa"><p class="q">هل تحذفون البيانات الخاطئة؟</p><p class="a">ليس بصمت أبدًا. كل الـ 6,849 صفًا المرفوضة في
     <code>silver.reject_log</code> مع الجدول والمفتاح والعمود والقيمة والسبب، وفحص يثبت أن الخام = المحفوظ + المرفوض.</p></div>
   <div class="qa"><p class="q">كيف تتعاملون مع القيم الناقصة؟</p><p class="a">الصفوف المرفوضة تذهب إلى سجل المرفوضات. وسنوات الأمطار
     الناقصة تُملأ بمتوسط الدولة مع علامة <code>is_imputed = 1</code>.</p></div>
@@ -771,9 +767,9 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
   <div class="qa"><p class="q">لماذا لا توجد قيود FOREIGN KEY؟</p><p class="a">كل تحميل يفرّغ الجداول بـ TRUNCATE، والقيود تمنع ذلك.
     بدلًا منها يتحقق الفحص <code>fact_no_orphan_keys</code> من كل مفتاح.</p></div>
   <div class="qa"><p class="q">كيف تُحدَّد حالة الطقس؟</p><p class="a">نقارن حرارة السنة وأمطارها بالسنوات الثلاثين السابقة للدولة
-    بالانحرافات المعيارية: +1 أو أكثر = حار أو ممطر، و-1 أو أقل = بارد أو جاف. لا يذكر أي مصدر الحالة، لذلك نستنتجها بهذه
+    بالانحرافات المعيارية: +1 أو أكثر = حار أو ممطر، و-1 أو أقل = بارد أو جاف. لا يذكر أي مصدر الحالة، لذلك نحسبها بهذه
     الطريقة.</p></div>
-  <div class="qa"><p class="q">لماذا 119 دولة فقط في Gold؟</p><p class="a">الصف يحتاج مصادر Kaggle الأربعة؛ و90 دولة ينقصها بيانات
+  <div class="qa"><p class="q">لماذا 119 دولة فقط في Gold؟</p><p class="a">الصف يحتاج المصادر الأربعة؛ و90 دولة ينقصها بيانات
     الحرارة أو المبيدات أو الأمطار (مثل إثيوبيا ونيجيريا).</p></div>
 
   <div class="qa-group">التحليل</div>
@@ -796,12 +792,12 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
       <table class="compact">
         <thead><tr><th>البند</th><th class="n">القيمة</th></tr></thead>
         <tbody>
-          <tr><td>المصادر / جداول Bronze</td><td class="n">6 / 6</td></tr>
-          <tr><td>الصفوف الخام في Bronze</td><td class="n">220,482</td></tr>
+          <tr><td>المصادر / جداول Bronze</td><td class="n">4 / 4</td></tr>
+          <tr><td>الصفوف الخام في Bronze</td><td class="n">148,294</td></tr>
           <tr><td>صفوف المحصول (خام)</td><td class="n">56,717</td></tr>
-          <tr><td>صفوف ERA5 / ناسا</td><td class="n">53,874 / 27,504</td></tr>
+          <tr><td>صفوف الحرارة والطقس</td><td class="n">80,501</td></tr>
           <tr><td>الدول / الأسماء البديلة (ref)</td><td class="n">210 / 41</td></tr>
-          <tr><td>المرفوض في Silver</td><td class="n">12,981</td></tr>
+          <tr><td>المرفوض في Silver</td><td class="n">6,849</td></tr>
           <tr><td>مجموع الصين / المحاصيل الصفرية</td><td class="n">448 / 8</td></tr>
           <tr><td>سنوات أمطار مقدَّرة</td><td class="n">389</td></tr>
           <tr><td>صفوف الحقائق في Gold</td><td class="n">16,339</td></tr>
@@ -810,7 +806,7 @@ UPDATE bronze.wb_rainfall SET source_file = @path; <span class="c">-- stamp prov
           <tr><td>جداول الأبعاد</td><td class="n">5</td></tr>
           <tr><td>حالات الطقس</td><td class="n">9</td></tr>
           <tr><td>الحد / خط الأساس</td><td class="n">-15% / 5 سنوات</td></tr>
-          <tr><td>الفحوص / الاختبارات / المقاييس</td><td class="n">19 / 58 / 9</td></tr>
+          <tr><td>الفحوص / الاختبارات / المقاييس</td><td class="n">20 / 64 / 9</td></tr>
           <tr><td>صدمة بعد صدمة</td><td class="n">38.6%</td></tr>
           <tr><td>سنوات جافة / ممطرة</td><td class="n">13.7% / 7.1%</td></tr>
           <tr><td>أفضل ROC-AUC</td><td class="n">0.784</td></tr>

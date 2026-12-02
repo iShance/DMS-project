@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from src import config as cfg
-from src.ingest import pipeline
+from src.ingest import build_temp_weather, pipeline
 
 KEYS = ["country_name", "crop_name", "year"]
 
@@ -34,10 +34,10 @@ def test_headline_numbers(ml):
 
 # --- ref and Bronze --------------------------------------------------------------
 
-def test_bronze_holds_exactly_the_six_sources(layers):
+def test_bronze_holds_exactly_the_four_sources(layers):
     """Bronze = one table per source file in data/raw; the team's seed files are in ref."""
     assert set(layers["bronze"]) == set(pipeline.BRONZE_FILES)
-    assert len(layers["bronze"]) == 6
+    assert len(layers["bronze"]) == 4
     assert {p.parent for p in pipeline.BRONZE_FILES.values()} == {cfg.SOURCE_DIR}
     assert set(p.name for p in cfg.SOURCE_DIR.glob("*.csv")) == {p.name for p in pipeline.BRONZE_FILES.values()}
     assert {p.parent for p in pipeline.REFERENCE_FILES.values()} == {cfg.REFERENCE_DIR}
@@ -53,6 +53,32 @@ def test_raw_layers_keep_every_file_row_with_provenance(layers):
             assert list(df.columns[:-2]) == columns[name], name
 
 
+def test_temp_file_is_the_merge_of_the_three_downloads():
+    """data/raw/temp.csv is reproducible and loses nothing from data/source."""
+    read = lambda p: pd.read_csv(p, dtype=str, keep_default_na=False, encoding="utf-8")
+    merged = read(pipeline.BRONZE_FILES["wb_temperature"])
+    pd.testing.assert_frame_equal(merged, build_temp_weather.build())
+
+    # every temperature record, unchanged and in the original order
+    records = merged[merged.record_type == "temperature"].reset_index(drop=True)
+    temp = read(cfg.DOWNLOAD_DIR / "temp.csv")
+    pd.testing.assert_frame_equal(records[["year", "country", "avg_temp"]], temp)
+
+    # every weather value, unchanged
+    climate = read(cfg.DOWNLOAD_DIR / "climate_era5.csv")
+    climate = climate.assign(year=climate.period.str[:4], column=climate.variable.map(cfg.CLIMATE_VARIABLES))
+    power = read(cfg.DOWNLOAD_DIR / "weather_nasa_power.csv")
+    power = power.assign(column=power.parameter.map(cfg.POWER_PARAMETERS))
+    one = merged.drop_duplicates(["iso3", "year"])
+    # the condition in the file is the one Silver derives
+    assert (one.weather_condition != "").sum() > 8_000   # see test_raw_weather_condition_matches_silver
+    long = one.melt(["iso3", "year"], list(cfg.WEATHER_RANGES), "column", "value")
+    got = long[(long.value != "") & (long.iso3 != "")]
+    want = pd.concat([climate, power])[["iso3", "year", "column", "value"]]
+    sort = lambda df: df.sort_values(["iso3", "year", "column"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(sort(got)[want.columns], sort(want))
+
+
 # --- Silver -------------------------------------------------------------------
 
 def test_raw_rows_equal_kept_rows_plus_rejects(layers):
@@ -65,11 +91,9 @@ def test_raw_rows_equal_kept_rows_plus_rejects(layers):
         "ref.country_alias": len(silver["country_alias"]),
         "bronze.fao_yield": len(silver["fao_yield"]),
         "bronze.wb_rainfall": int((silver["wb_rainfall"].is_imputed == 0).sum()),  # observed cells
-        "bronze.wb_temperature": int(silver["wb_temperature"].n_records.sum()),     # records averaged
+        # records averaged + weather-only rows
+        "bronze.wb_temperature": int(silver["wb_temperature"][["n_records", "n_weather_rows"]].sum().sum()),
         "bronze.fao_pesticides": len(silver["fao_pesticides"]),
-        # long -> wide: one filled value per kept raw row
-        "bronze.wb_climate": int(silver["wb_climate"][list(cfg.CLIMATE_VARIABLES.values())].count().sum()),
-        "bronze.nasa_power": int(silver["nasa_power"][list(cfg.POWER_PARAMETERS.values())].count().sum()),
     }
     assert set(kept) == set(raw)
     for name, n_kept in kept.items():
@@ -85,7 +109,8 @@ def test_reject_log_documents_the_known_source_issues(layers):
         "missing or zero yield (FAO missing record)": 8,
         "missing or non-numeric rainfall (blank or ..)": 780,
         "missing or non-numeric temperature": 2547,
-        "ISO3 code not in the country reference (aggregate or territory)": 9198,
+        # 42 ERA5 codes x 73 years (one row each, all three variables)
+        "ISO3 code not in the country reference (aggregate or territory)": 3066,
     }
     assert log.business_key.notna().all()
     # an empty raw value is logged as missing, never as an empty string
@@ -98,27 +123,52 @@ def test_silver_natural_keys_unique(layers):
     assert not s["wb_rainfall"].duplicated(["country_name", "year"]).any()
     assert not s["wb_temperature"].duplicated(["country_name", "year"]).any()
     assert not s["fao_pesticides"].duplicated(["country_name", "year"]).any()
-    assert not s["wb_climate"].duplicated(["country_name", "year"]).any()
-    assert not s["nasa_power"].duplicated(["country_name", "year"]).any()
     assert not s["country"].duplicated("country_name").any()
-    assert not s["country"].duplicated("iso3").any()  # the weather sources are matched on ISO3
+    assert not s["country"].duplicated("iso3").any()  # the weather columns are matched on ISO3
 
 
 def test_silver_accepted_ranges(layers):
     s = layers["silver"]
     assert (s["fao_yield"].yield_hg_ha > 0).all()
-    assert s["wb_temperature"].avg_temp_c.between(-30, 45).all()
+    assert s["wb_temperature"].avg_temp_c.dropna().between(-30, 45).all()
     assert (s["fao_pesticides"].pesticides_tonnes >= 0).all()
     assert (s["wb_rainfall"].rainfall_mm >= 0).all()
-    climate, power = s["wb_climate"], s["nasa_power"]
-    assert climate.humidity_pct.between(0, 100).all() and (climate.precip_mm >= 0).all()
-    assert (power.wind_speed_ms >= 0).all() and (power.wind_speed_max_ms >= power.wind_speed_ms).all()
+    t = s["wb_temperature"]
+    for col, (low, high) in cfg.WEATHER_RANGES.items():
+        assert t[col].dropna().between(low, high).all(), col
+    power = t[t.wind_speed_ms.notna()]
+    assert len(power) == 6_876 and t.humidity_pct.notna().sum() == 14_892   # country-years of each source
+    assert (power.wind_speed_max_ms >= power.wind_speed_ms).all()
     assert (power.temp_min_c <= power.temp_max_c).all()
+
+
+def test_weather_only_years_carry_no_temperature(layers):
+    t = layers["silver"]["wb_temperature"]
+    assert (t.avg_temp_c.notna() == (t.n_records > 0)).all()
+    assert t.avg_temp_c.notna().sum() == 27_479                    # same country-years as before the merge
+    assert t.n_weather_rows.isin([0, 1]).all()
+    assert (t[(t.n_records == 0)][["humidity_pct", "wind_speed_ms"]].notna().any(axis=1)).all()
+
+
+def test_raw_weather_condition_matches_silver(layers):
+    raw = layers["bronze"]["wb_temperature"]
+    raw = raw[raw.iso3 != ""].assign(year=lambda d: d.year.astype(int))[["iso3", "year", "weather_condition"]]
+    silver = layers["silver"]["wb_temperature"][["iso3", "year", "weather_condition"]]
+    both = raw.merge(silver, on=["iso3", "year"], suffixes=("_raw", "_silver"))
+    assert len(both) > 70_000
+    assert (both.weather_condition_raw == both.weather_condition_silver.fillna("")).all()
+
+
+def test_silver_weather_condition_matches_gold(layers, ml):
+    silver = layers["silver"]["wb_temperature"][["country_name", "year", "weather_condition"]]
+    both = ml[["country_name", "year", "weather_condition"]].merge(silver, on=["country_name", "year"])
+    assert len(both) == len(ml) and (both.weather_condition_x == both.weather_condition_y).all()
 
 
 def test_climate_series_have_no_gaps(layers):
     """The moving 30-year normal counts rows, so every series must be consecutive years."""
-    span = layers["silver"]["wb_climate"].groupby("country_name").year.agg(["min", "max", "size"])
+    t = layers["silver"]["wb_temperature"]
+    span = t[t.era5_temp_c.notna()].groupby("country_name").year.agg(["min", "max", "size"])
     assert (span["size"] == span["max"] - span["min"] + 1).all()
 
 
@@ -155,7 +205,7 @@ def test_fact_keys_exist_in_dimensions(layers):
 # --- Gold: weather ---------------------------------------------------------------
 
 def test_weather_sources_cover_every_crop_year(ml):
-    """The weather sources are LEFT JOINed: they must not leave a crop-year empty."""
+    """The weather features are LEFT JOINed: they must not leave a crop-year empty."""
     assert ml[pipeline.WEATHER_COLUMNS + ["weather_condition"]].notna().all().all()
 
 
@@ -174,10 +224,10 @@ def test_weather_condition_matches_the_z_scores(ml):
 
 def test_moving_normal_uses_only_the_previous_30_years(layers, ml):
     """Recompute the temperature and precipitation z-scores from Silver for every crop-year."""
-    c = layers["silver"]["wb_climate"].set_index(["country_name", "year"])
+    c = layers["silver"]["wb_temperature"].set_index(["country_name", "year"])
     k = cfg.MOVING_NORMAL_YEARS
     years = ml[["country_name", "year"]].drop_duplicates()
-    for col, z_col in [("temp_c", "era5_temp_z"), ("precip_mm", "precip_z")]:
+    for col, z_col in [("era5_temp_c", "era5_temp_z"), ("precip_mm", "precip_z")]:
         window = np.vstack([
             c[col].reindex(pd.MultiIndex.from_arrays([years.country_name, years.year - lag])).to_numpy()
             for lag in range(1, k + 1)])

@@ -5,17 +5,17 @@
 
 Food-security planners usually see a harvest collapse only after it happens. AgriPulse asks whether a
 **yield shock**, a sharp drop in a country's crop yield against its own recent baseline, can be
-detected in advance from the season's weather (rainfall and precipitation, temperature, humidity, wind
+detected early from the season's weather, before national yield statistics are published, (rainfall and precipitation, temperature, humidity, wind
 speed, weather condition) and pesticide intensity. It also asks which combinations of climate stress
 produce shocks and whether the patterns differ by crop and region.
 
-It integrates **six public sources** into a **Bronze → Silver → Gold** warehouse (SQL Server) with a
+It integrates **four sources** into a **Bronze → Silver → Gold** warehouse (SQL Server) with a
 semantic metric layer, mines the Gold dataset with EDA, OLAP, five classifiers, a regression baseline
 and association rules, and writes the model's predictions back to SQL (`ml.*`).
 
 ```
 Sources -> Bronze -> Silver -> Gold -> Semantic layer -> Mining / ML -> ml.* tables -> reports / BI
-(6 files)  (+ provenance) (+ reject log)  (star schema,     (metric catalog,   (SQL -> Python -> SQL)
+(4 files)  (+ provenance) (+ reject log)  (star schema,     (metric catalog,   (SQL -> Python -> SQL)
 ref data ----^                            feature view)    metric views)
 ```
 
@@ -37,27 +37,38 @@ Full write-up: [`reports/findings.md`](reports/findings.md). Data issues:
 
 ## Data sources
 
-Six sources, one Bronze table each, stored unchanged in `data/raw/`. The first four come from the Kaggle
-dataset
-[Crop Yield Prediction Dataset](https://www.kaggle.com/datasets/patelris/crop-yield-prediction-dataset);
-the two weather files are downloaded from public APIs by `python -m src.ingest.fetch_weather`
-(already done, the files are committed).
+Four files in `data/raw/`, one Bronze table each. Yield, rainfall, temperature and pesticides come from the
+Kaggle dataset [Crop Yield Prediction Dataset](https://www.kaggle.com/datasets/patelris/crop-yield-prediction-dataset).
+The temperature file also carries the **weather of the same country and year**, which is *not* from Kaggle:
+humidity and precipitation come from the World Bank and wind speed and max/min temperature from NASA.
 
 | file | content | original source | rows |
 |---|---|---|---|
 | `yield.csv` | crop yield (hg/ha) by country, crop, year 1961-2016 | [FAO](https://www.fao.org/home/en/) | 56,717 |
 | `rainfall.csv` | average annual rainfall (mm) by country, 1985-2017 | [World Bank](https://data.worldbank.org/) | 6,727 |
-| `temp.csv` | average temperature (°C) by country and year | World Bank (per the Kaggle page) | 71,311 |
+| `temp.csv` | average temperature (°C) by country and year **+ humidity (%), wind speed (m/s), weather condition, precipitation (mm), max/min temperature (°C)** | Kaggle temperature + World Bank CCKP + NASA POWER (below) | 80,501 |
 | `pesticides.csv` | pesticide use (tonnes of active ingredients), 1990-2016 | [FAO](https://www.fao.org/home/en/) | 4,349 |
+
+`data/raw/temp.csv` is built by `python -m src.ingest.build_temp_weather` from three downloads kept unchanged in
+`data/source/`. Every value is copied as text: 71,311 rows are the rows of the Kaggle file with the weather of their
+country-year attached, 9,190 are country-years that only the weather downloads have.
+
+| download in `data/source/` | content | source | rows |
+|---|---|---|---|
+| `temp.csv` | average temperature (°C) by city record and year | Kaggle, World Bank per the Kaggle page | 71,311 |
 | `climate_era5.csv` | **temperature (°C), relative humidity (%), precipitation (mm)**: ERA5 reanalysis averaged over each country, 1950-2022 | [World Bank Climate Change Knowledge Portal](https://climateknowledgeportal.worldbank.org/) | 53,874 |
 | `weather_nasa_power.csv` | **highest and lowest temperature of the year (°C), mean and highest wind speed (m/s)** at the capital city, 1981-2016 | [NASA POWER](https://power.larc.nasa.gov/) | 27,504 |
 
-The **weather condition** (Hot & dry, Dry, Normal, Wet, Hot & wet, ...) is derived in Gold from the ERA5
+No Kaggle dataset we found has humidity and wind speed for all 119 countries in 1990-2013. The closest,
+[Global City Climate Panel 1981-2026 (NASA POWER)](https://www.kaggle.com/datasets/zhenruiweng/a-climate-panel),
+covers 95 of them (13,698 of 16,339 crop-years), so it is not used.
+
+The **weather condition** (Hot & dry, Dry, Normal, Wet, Hot & wet, ...) is calculated from the ERA5
 temperature and precipitation of the year against the country's previous 30 years (±1 standard deviation),
-because neither source reports one.
+because no source reports one.
 
 `data/reference/` holds two master-data files written by the team: the conformed country list with ISO3
-codes and World Bank regions, and 41 country-name aliases that reconcile the Kaggle sources. They are not
+codes and World Bank regions, and 41 country-name aliases that reconcile the sources. They are not
 sources, so they are loaded into their own schema `ref`, not into Bronze.
 
 ## Gold Layer evaluation checklist
@@ -69,22 +80,21 @@ What to have open on grading day, in the order of the instructor's list:
 | Sources links and datasets | `docs/data_source_register.csv` (links, owner, grain, keys), the data files in `data/raw/` and `data/reference/`, the "Data sources" section above |
 | Idea, question | `docs/PROJECT_SPEC.md` (problem statement and business questions) |
 | Bronze SQL script | `sql/01_bronze.sql` (+ `sql/00_init.sql`, `sql/00_reference.sql` for the reference data) |
-| Bronze database | SSMS: `AgriPulse` → `bronze.*` tables (6 tables = 6 sources; the 2 reference tables are in `ref.*`) |
+| Bronze database | SSMS: `AgriPulse` → `bronze.*` tables (4 tables = 4 sources; the 2 reference tables are in `ref.*`) |
 | Bronze report | `docs/bronze_report.docx` (PDF copy: `docs/bronze_report.pdf`) |
 | Silver SQL script | `sql/02_silver.sql` |
-| Silver database | SSMS: `silver.*` tables, incl. `silver.reject_log` |
+| Silver database | SSMS: `silver.*` tables, incl. `silver.reject_log`; `silver.wb_temperature` has humidity, wind speed and weather condition |
 | Silver report | `docs/silver_report.docx` (PDF copy: `docs/silver_report.pdf`) |
 | Gold script | `sql/03_gold.sql` (+ `sql/05_feature_views.sql`) |
 | Gold database | SSMS: `gold.*` star schema (5 dimensions + `fact_crop_year`) |
 | Gold report | `docs/gold_report.docx` (PDF copy: `docs/gold_report.pdf`) |
 
 **On the lab PC, double-click `START_HERE.bat`.** It checks for SQL Server and SSMS (and offers to
-install them if missing), builds and loads the database, runs the 19 quality checks, fills the metric
+install them if missing), builds and loads the database, runs the 20 quality checks, fills the metric
 catalog and the model predictions when Python is available, and opens SSMS
 with the scripts and `sql/demo_queries.sql`, plus the three reports. Study guides for the team:
-`docs/AgriPulse_Study_Guide.pdf` (English) and `docs/AgriPulse_Study_Guide_AR.pdf` (Arabic); they were
-written before the weather sources were added, so for sources, Bronze tables and results follow this
-README and `docs/`.
+`docs/AgriPulse_Study_Guide.pdf` (English) and `docs/AgriPulse_Study_Guide_AR.pdf` (Arabic). The reports and the
+study guides were updated on 2026-12-02 to the current layout (four Bronze tables, 20 quality checks).
 
 ### No laptop? Run everything in the browser (tablet)
 
@@ -100,8 +110,9 @@ The folders follow the course skeleton (`DM_DW_Project_Skeleton_SQLServer`).
 
 ```
 data/
-  raw/           the six source CSV files, unchanged (Bronze input): four from Kaggle, climate_era5.csv
-                 (World Bank CCKP) and weather_nasa_power.csv (NASA POWER)
+  raw/           the four source CSV files Bronze loads: yield, rainfall, pesticides (Kaggle, unchanged) and
+                 temp.csv (Kaggle temperature + World Bank and NASA weather + weather condition)
+  source/        the three downloads merged into raw/temp.csv, unchanged
   reference/     country reference + name aliases (master data written by the team, schema ref)
   exports/       Gold layer exported by the pandas pipeline (fact, dimensions, ml_dataset.csv)
 sql/
@@ -121,16 +132,18 @@ semantic/
 src/
   config.py              shared constants (threshold, windows, years, paths)
   db.py                  SQL Server connection (AGRIPULSE_SQL_CONN or .env)
-  ingest/fetch_weather.py    downloads the two weather sources (World Bank CCKP API, NASA POWER API)
+  ingest/fetch_weather.py    downloads the two weather files (World Bank CCKP API, NASA POWER API)
+  ingest/build_temp_weather.py   merges source/temp.csv and the weather files into data/raw/temp.csv
   ingest/pipeline.py     the same ref/Bronze/Silver/Gold rules in pandas (incl. the reject log)
   ingest/load_warehouse.py   EXEC the four load procedures from Python
-  quality/checks.sql     19 zero-row data-quality checks ("-- check:")
+  quality/checks.sql     20 zero-row data-quality checks ("-- check:")
   quality/data_dictionary.py regenerates docs/data_dictionary.csv from the live schema
   quality/profiling.sql  row counts and known source issues
   quality/run_checks.py  PASS / FAIL for every check
   semantic/sync_metrics.py   load metrics.yml into SQL and validate every metric
   mining/helpers.py      models, forward-chaining CV, rule extraction, transactions
   mining/score.py        SQL -> Python -> SQL: read gold.features_shock, write predictions to ml.*
+  mining/deep_model.py   deep learning comparison: neural network (MLP) with the same protocol
   mining/data.py         loads the Gold table from CSV or from SQL Server
   mining/plotting.py     figure style
 notebooks/
@@ -148,8 +161,6 @@ docs/
   bronze_report.docx, silver_report.docx, gold_report.docx   one report per layer
   AgriPulse_Study_Guide.pdf     the whole project explained for the team (concepts, layers, demo, Q&A)
   AgriPulse_Study_Guide_AR.pdf  the same guide in Arabic, in simple words
-                                (both written before the weather upgrade: they describe four sources and
-                                six Bronze tables including the seed tables; README and docs/ are current)
   PROJECT_SPEC.md           problem, questions, layers, checklists, milestones
   architecture.md           layers, rules, star schema
   data_catalog.md           Gold, semantic and ml columns
@@ -181,6 +192,7 @@ Notebook 01 rebuilds `data/exports/` from the raw files. Without Jupyter:
 ```bash
 python -m src.ingest.pipeline
 python -m src.mining.score --dry-run   # train and evaluate the scoring model, write nothing
+python -m src.mining.deep_model        # neural network vs Bagging, 5 feature sets x 5 seeds (~6 min)
 ```
 
 ### Option B: SQL Server warehouse (SQL Server 2017+ on Windows)
@@ -191,7 +203,7 @@ python -m src.mining.score --dry-run   # train and evaluate the scoring model, w
 2. find SSMS; install it if it is missing
 3. copy `data\` to `C:\AgriPulse\data` and let the SQL Server service read it
 4. build and load the database (talks to SQL Server from PowerShell, so sqlcmd is not needed)
-5. run the 19 data-quality checks
+5. run the 20 data-quality checks
 6. optional: Python and `requirements.txt` for the notebooks
 7. with Python: validate the 9 semantic metrics and write the model's predictions (fills
    `semantic.metric_catalog` and `ml.*`; also saves the connection in `.env`)
@@ -238,7 +250,7 @@ Then execute `src/quality/checks.sql` (every `-- check:` query must return no ro
 `Server=.\SQLEXPRESS`). Then:
 
 ```bash
-python -m src.quality.run_checks       # PASS / FAIL for the 19 quality checks
+python -m src.quality.run_checks       # PASS / FAIL for the 20 quality checks
 python -m src.semantic.sync_metrics    # fill semantic.metric_catalog and validate the 9 metrics
 python -m src.mining.score             # read gold.features_shock, write predictions to ml.*
 pytest                                 # now also runs tests/test_sql.py against the warehouse
@@ -246,8 +258,8 @@ pytest                                 # now also runs tests/test_sql.py against
 
 `python -m src.ingest.load_warehouse --data-path C:\AgriPulse\data` reloads ref, Bronze, Silver and
 Gold from Python. `python -m src.quality.data_dictionary` regenerates `docs/data_dictionary.csv` from the
-live schema. `python -m src.ingest.fetch_weather` downloads the two weather files again (not needed: they
-are committed). `load_ml_dataset(source="sql")` reads the Gold view from the warehouse, and
+live schema. `python -m src.ingest.fetch_weather` downloads the two weather files again and
+`python -m src.ingest.build_temp_weather` rebuilds `data/raw/temp.csv` (not needed: they are committed). `load_ml_dataset(source="sql")` reads the Gold view from the warehouse, and
 `src.mining.data.compare_with_sql()` checks that the SQL Gold layer matches the pandas one row by row.
 
 The Bronze load uses `BULK INSERT ... CODEPAGE = '65001'`, which SQL Server on Linux (and so Docker on

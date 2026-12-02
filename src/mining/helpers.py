@@ -246,8 +246,10 @@ def transactions(df: pd.DataFrame) -> pd.DataFrame:
     items["aridity"] = "climate=" + df.rain_band.astype(str)
     terciles = df.pesticide_intensity.quantile([1 / 3, 2 / 3]).tolist()
     items["pest"] = "pesticide=" + _cut(df.pesticide_intensity, terciles, ["low", "medium", "high"])
+    # 1990 has no previous year in the pesticide file: unknown, not stable
     items["pest_change"] = "pesticide_change=" + _cut(
-        df.pesticide_yoy_pct.fillna(0), [-20.0, 20.0], ["cut(<-20%)", "stable", "up(>+20%)"])
+        df.pesticide_yoy_pct, [-20.0, 20.0], ["cut(<-20%)", "stable", "up(>+20%)"]
+    ).where(df.pesticide_yoy_pct.notna(), "unknown")
     prev = df.prev_is_shock.astype(float)
     items["history"] = "last_year=" + np.select([prev == 1, prev == 0], ["shock", "no-shock"], "unknown")
     items["crop"] = "crop_group=" + df.crop_group.astype(str)

@@ -418,7 +418,7 @@ try {
         Invoke-SqlScript (Join-Path $SqlDir $s)
         Write-Ok "ran sql\$s"
     }
-    Write-Info "Loading the reference data and Bronze (the six source files)..."
+    Write-Info "Loading the reference data and Bronze (the four source files)..."
     $conn = Open-Connection "AgriPulse"
     try {
         foreach ($proc in @("ref.load_reference", "bronze.load_bronze", "silver.load_silver", "gold.load_gold")) {
@@ -448,12 +448,10 @@ $counts = Invoke-SqlQuery @"
 SELECT 'ref' AS layer, (SELECT COUNT(*) FROM ref.country) + (SELECT COUNT(*) FROM ref.country_alias) AS row_count,
      '2 reference tables (written by the team)' AS note
 UNION ALL SELECT 'Bronze', (SELECT COUNT(*) FROM bronze.fao_yield) + (SELECT COUNT(*) FROM bronze.wb_rainfall)
-     + (SELECT COUNT(*) FROM bronze.wb_temperature) + (SELECT COUNT(*) FROM bronze.fao_pesticides)
-     + (SELECT COUNT(*) FROM bronze.wb_climate) + (SELECT COUNT(*) FROM bronze.nasa_power),
-     '6 tables, one per source'
+     + (SELECT COUNT(*) FROM bronze.wb_temperature) + (SELECT COUNT(*) FROM bronze.fao_pesticides),
+     '4 tables, one per source'
 UNION ALL SELECT 'Silver', (SELECT COUNT(*) FROM silver.fao_yield) + (SELECT COUNT(*) FROM silver.wb_rainfall)
      + (SELECT COUNT(*) FROM silver.wb_temperature) + (SELECT COUNT(*) FROM silver.fao_pesticides)
-     + (SELECT COUNT(*) FROM silver.wb_climate) + (SELECT COUNT(*) FROM silver.nasa_power)
      + (SELECT COUNT(*) FROM silver.country) + (SELECT COUNT(*) FROM silver.country_alias),
      CONCAT((SELECT COUNT(*) FROM silver.reject_log), ' rows in silver.reject_log')
 UNION ALL SELECT 'Gold', (SELECT COUNT(*) FROM gold.fact_crop_year),
@@ -618,6 +616,12 @@ if ($NoOpen -or -not $IsWin) {
     $Summary["Opened"] = "nothing (you said no)"
 }
 
+if ($passed -ne $checks.Count) {
+    $Summary["Result"] = "NOT READY: $($checks.Count - $passed) quality check(s) failed (see step 5)"
+    Write-Host ""
+    Write-Bad "The database was built, but a quality check failed. Fix it before presenting."
+    Close-Setup 1
+}
 $Summary["Result"] = "READY FOR THE PRESENTATION"
 Write-Host ""
 Write-Host "  Everything is ready." -ForegroundColor Green

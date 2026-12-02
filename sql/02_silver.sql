@@ -28,12 +28,10 @@ natural key. dwh_create_date records when the row was loaded.
     silver.country_alias   source spelling -> conformed country name (from ref.country_alias)
     silver.fao_yield       country x crop x year   (yield in hg/ha)
     silver.wb_rainfall     country x year          (complete 1985-2017 grid)
-    silver.wb_temperature  country x year          (mean of city records)
+    silver.wb_temperature  country x year          (mean of city records, plus humidity, wind
+                                                    speed, precipitation, max/min temperature
+                                                    and the weather condition of the year)
     silver.fao_pesticides  country x year          (tonnes of active ingredients)
-    silver.wb_climate      country x year          (ERA5 country averages: temperature,
-                                                    humidity, precipitation; long -> wide)
-    silver.nasa_power      country x year          (capital city: max/min temperature,
-                                                    wind speed; long -> wide)
     silver.reject_log      one row per Bronze/ref row that did not reach Silver, with the reason
 =============================================================================
 */
@@ -88,11 +86,29 @@ GO
 IF OBJECT_ID('silver.wb_temperature', 'U') IS NOT NULL DROP TABLE silver.wb_temperature;
 GO
 CREATE TABLE silver.wb_temperature (
-    country_name     NVARCHAR(100) NOT NULL,
-    year             INT           NOT NULL,
-    avg_temp_c       FLOAT         NOT NULL,
-    n_records        INT           NOT NULL,   -- city records averaged
-    dwh_create_date  DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
+    country_name       NVARCHAR(100) NOT NULL,
+    iso3               NVARCHAR(10)  NULL,
+    year               INT           NOT NULL,
+    avg_temp_c         FLOAT         NULL,      -- mean of the city records; NULL in a weather-only year
+    n_records          INT           NOT NULL,  -- city records averaged (0 in a weather-only year)
+    n_weather_rows     INT           NOT NULL,  -- 1 = Bronze has a weather-only row for this year
+    -- weather of the same country and year
+    humidity_pct       FLOAT         NULL,      -- ERA5 country average: relative humidity (%)
+    wind_speed_ms      FLOAT         NULL,      -- NASA, capital city: mean wind speed at 2 m (m/s)
+    wind_speed_max_ms  FLOAT         NULL,      -- NASA, capital city: highest wind speed of the year
+    weather_condition  NVARCHAR(20)  NULL,      -- derived, e.g. 'Hot & dry' (temp_state x moisture_state)
+    temp_state         NVARCHAR(10)  NULL,      -- Cool / Normal / Hot
+    moisture_state     NVARCHAR(10)  NULL,      -- Dry / Normal / Wet
+    era5_temp_c        FLOAT         NULL,      -- ERA5 country average: mean air temperature (deg C)
+    era5_temp_z        FLOAT         NULL,      -- vs the previous 30 years, in standard deviations
+    precip_mm          FLOAT         NULL,      -- ERA5 country average: precipitation (mm per year)
+    precip_z           FLOAT         NULL,      -- vs the previous 30 years, in standard deviations
+    temp_max_c         FLOAT         NULL,      -- NASA, capital city: highest temperature of the year
+    temp_min_c         FLOAT         NULL,      -- NASA, capital city: lowest temperature of the year
+    capital_city       NVARCHAR(100) NULL,      -- the point the NASA values describe
+    latitude           FLOAT         NULL,
+    longitude          FLOAT         NULL,
+    dwh_create_date    DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT pk_silver_wb_temperature PRIMARY KEY (country_name, year)
 );
 GO
@@ -108,36 +124,9 @@ CREATE TABLE silver.fao_pesticides (
 );
 GO
 
-IF OBJECT_ID('silver.wb_climate', 'U') IS NOT NULL DROP TABLE silver.wb_climate;
-GO
-CREATE TABLE silver.wb_climate (
-    country_name     NVARCHAR(100) NOT NULL,
-    iso3             NVARCHAR(10)  NOT NULL,
-    year             INT           NOT NULL,
-    temp_c           FLOAT         NULL,       -- ERA5 tas: mean air temperature (deg C)
-    humidity_pct     FLOAT         NULL,       -- ERA5 hurs: relative humidity (%)
-    precip_mm        FLOAT         NULL,       -- ERA5 pr: precipitation (mm per year)
-    dwh_create_date  DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
-    CONSTRAINT pk_silver_wb_climate PRIMARY KEY (country_name, year)
-);
-GO
-
-IF OBJECT_ID('silver.nasa_power', 'U') IS NOT NULL DROP TABLE silver.nasa_power;
-GO
-CREATE TABLE silver.nasa_power (
-    country_name       NVARCHAR(100) NOT NULL,
-    iso3               NVARCHAR(10)  NOT NULL,
-    year               INT           NOT NULL,
-    capital_city       NVARCHAR(100) NULL,     -- the point the values describe
-    latitude           FLOAT         NULL,
-    longitude          FLOAT         NULL,
-    temp_max_c         FLOAT         NULL,     -- T2M_MAX: highest temperature of the year
-    temp_min_c         FLOAT         NULL,     -- T2M_MIN: lowest temperature of the year
-    wind_speed_ms      FLOAT         NULL,     -- WS2M: mean wind speed at 2 m (m/s)
-    wind_speed_max_ms  FLOAT         NULL,     -- WS2M_MAX: highest wind speed of the year
-    dwh_create_date    DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
-    CONSTRAINT pk_silver_nasa_power PRIMARY KEY (country_name, year)
-);
+-- Tables of the earlier six-table layout, now columns of silver.wb_temperature
+DROP TABLE IF EXISTS silver.wb_climate;
+DROP TABLE IF EXISTS silver.nasa_power;
 GO
 
 -- Every Bronze row that silver.load_silver does not keep is written here with
@@ -177,28 +166,35 @@ cleaned rows. Cleaning rules (the pandas mirror is src/ingest/pipeline.py):
     wb_rainfall   complete country x year grid 1985-2017; missing years
                   (blank cells, and 1988/2003 which are absent from the file)
                   filled with the country mean and flagged is_imputed = 1
-    temperature   several city records per country-year -> averaged
+    temperature   several city records per country-year -> averaged; the weather
+                  columns (equal on every record of a country-year) attached once;
+                  weather-only rows matched on ISO3 through silver.country, unknown
+                  codes (aggregates, territories outside the reference) rejected;
+                  weather values that are not numbers or out of range (including the
+                  NASA fill value -999) become NULL and are logged
+    weather cond. recalculated here: temperature and precipitation z-scores against the previous 30
+                  years (AVG / STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING),
+                  |z| >= @weather_z_threshold marks an unusual year:
+                  Cool/Normal/Hot x Dry/Normal/Wet, e.g. 'Hot & dry'. Derived,
+                  because no source reports a condition
     pesticides    only Use / Pesticides (total); negative values dropped
-    wb_climate    ISO3 mapped to the conformed name through silver.country;
-                  one row per variable x year pivoted to one row per
-                  country-year; unknown ISO3 codes (aggregates, territories
-                  outside the reference), non-numeric or out-of-range values
-                  rejected
-    nasa_power    same reshaping; the NASA fill value -999 (no data) and
-                  negative wind speeds rejected
 
 Every Bronze (and ref) row that is not kept goes to silver.reject_log with
 the rule it failed, so for each source  Bronze rows = rows kept + rows
 rejected  (rows that are averaged into one country-year are kept, not
-rejected). An empty raw value is logged as NULL. Each Silver table writes one
+rejected). A bad weather cell does not reject its row, so it is logged under
+source_table 'bronze.wb_temperature (weather cell)' and is not part of that sum.
+An empty raw value is logged as NULL. Each Silver table writes one
 row to audit.load_log.
 
 Usage
     EXEC silver.load_silver;
+    EXEC silver.load_silver @weather_z_threshold = 1.5;   -- only more extreme years are Hot/Dry/...
 =============================================================================
 */
 
 CREATE OR ALTER PROCEDURE silver.load_silver
+    @weather_z_threshold FLOAT = 1.0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -207,7 +203,12 @@ BEGIN
     DECLARE @start_time DATETIME2, @batch_start DATETIME2;
     DECLARE @rows BIGINT, @rejected BIGINT, @target NVARCHAR(200), @source NVARCHAR(200);
 
+    -- one transaction per load: if a step fails, the layer stays as it was before the call
+    -- (a caller that already opened a transaction keeps control of it)
+    DECLARE @own_tran BIT = CASE WHEN @@TRANCOUNT = 0 THEN 1 ELSE 0 END;
+
     BEGIN TRY
+        IF @own_tran = 1 BEGIN TRANSACTION;
         SET @batch_start = SYSDATETIME();
         PRINT '================================================';
         PRINT 'Loading Silver layer';
@@ -468,52 +469,188 @@ BEGIN
             + CAST(DATEDIFF(MILLISECOND, @start_time, SYSDATETIME()) AS NVARCHAR(20)) + ' ms)';
 
         ---------------------------------------------------------------
-        -- silver.wb_temperature
+        -- silver.wb_temperature  (temperature records + weather columns)
         ---------------------------------------------------------------
         SELECT @start_time = SYSDATETIME(), @target = 'silver.wb_temperature', @source = 'bronze.wb_temperature';
         TRUNCATE TABLE silver.wb_temperature;
+        DROP TABLE IF EXISTS #temp;
+
         WITH typed AS (
             SELECT
-                COALESCE(a.country_name, TRIM(REPLACE(t.country, CHAR(13), '')))      AS country_name,
-                TRY_CAST(NULLIF(TRIM(t.year), '') AS INT)                             AS year,
-                TRY_CAST(NULLIF(TRIM(REPLACE(t.avg_temp, CHAR(13), '')), '') AS FLOAT) AS avg_temp
+                TRIM(REPLACE(t.record_type, CHAR(13), ''))                             AS record_type,
+                TRIM(t.country)                                                        AS country,
+                NULLIF(UPPER(TRIM(t.iso3)), '')                                        AS iso3,
+                TRIM(t.year)                                                           AS raw_year,
+                TRY_CAST(NULLIF(TRIM(t.year), '') AS INT)                              AS year,
+                NULLIF(TRIM(t.avg_temp), '')                                           AS raw_avg_temp,
+                TRY_CAST(NULLIF(TRIM(t.avg_temp), '') AS FLOAT)                        AS avg_temp,
+                NULLIF(TRIM(t.humidity_pct), '')                                       AS raw_humidity,
+                NULLIF(TRIM(t.wind_speed_ms), '')                                      AS raw_wind,
+                NULLIF(TRIM(t.wind_speed_max_ms), '')                                  AS raw_wind_max,
+                NULLIF(TRIM(t.precip_mm), '')                                          AS raw_precip,
+                NULLIF(TRIM(t.era5_temp_c), '')                                        AS raw_era5_temp,
+                NULLIF(TRIM(t.temp_max_c), '')                                         AS raw_temp_max,
+                NULLIF(TRIM(t.temp_min_c), '')                                         AS raw_temp_min,
+                NULLIF(TRIM(t.capital_city), '')                                       AS capital_city,
+                TRY_CAST(NULLIF(TRIM(t.latitude), '') AS FLOAT)                        AS latitude,
+                TRY_CAST(NULLIF(TRIM(t.longitude), '') AS FLOAT)                       AS longitude
             FROM bronze.wb_temperature t
-            LEFT JOIN silver.country_alias a
-                ON a.source_name = TRIM(REPLACE(t.country, CHAR(13), ''))
+        ),
+        conformed AS (
+            -- temp.csv names the country, the weather sources use its ISO3 code
+            SELECT
+                CASE WHEN t.record_type = 'weather' THEN c.country_name
+                     ELSE COALESCE(a.country_name, t.country) END                      AS country_name,
+                t.*
+            FROM typed t
+            LEFT JOIN silver.country_alias a ON a.source_name = t.country
+            LEFT JOIN silver.country c       ON c.iso3 = t.iso3
         )
-        INSERT INTO silver.wb_temperature (country_name, year, avg_temp_c, n_records)
-        SELECT country_name, year, AVG(avg_temp), COUNT(*)
-        FROM typed
-        WHERE year IS NOT NULL AND avg_temp IS NOT NULL
-        GROUP BY country_name, year;
+        SELECT
+            *,
+            -- a value outside its physical range (or the NASA fill value -999) is not kept
+            CASE WHEN TRY_CAST(raw_humidity  AS FLOAT) BETWEEN   0 AND 100 THEN TRY_CAST(raw_humidity  AS FLOAT) END AS humidity_pct,
+            CASE WHEN TRY_CAST(raw_wind      AS FLOAT) >= 0                THEN TRY_CAST(raw_wind      AS FLOAT) END AS wind_speed_ms,
+            CASE WHEN TRY_CAST(raw_wind_max  AS FLOAT) >= 0                THEN TRY_CAST(raw_wind_max  AS FLOAT) END AS wind_speed_max_ms,
+            CASE WHEN TRY_CAST(raw_precip    AS FLOAT) >= 0                THEN TRY_CAST(raw_precip    AS FLOAT) END AS precip_mm,
+            CASE WHEN TRY_CAST(raw_era5_temp AS FLOAT) BETWEEN -60 AND  60 THEN TRY_CAST(raw_era5_temp AS FLOAT) END AS era5_temp_c,
+            CASE WHEN TRY_CAST(raw_temp_max  AS FLOAT) BETWEEN -90 AND  60 THEN TRY_CAST(raw_temp_max  AS FLOAT) END AS temp_max_c,
+            CASE WHEN TRY_CAST(raw_temp_min  AS FLOAT) BETWEEN -90 AND  60 THEN TRY_CAST(raw_temp_min  AS FLOAT) END AS temp_min_c,
+            CASE
+                WHEN ISNULL(record_type, '') NOT IN ('temperature', 'weather')  THEN 'record_type'
+                WHEN year IS NULL                                               THEN 'year'
+                WHEN record_type = 'temperature' AND avg_temp IS NULL           THEN 'avg_temp'
+                WHEN record_type = 'weather'     AND country_name IS NULL       THEN 'iso3'
+            END AS failed_column
+        INTO #temp
+        FROM conformed;
+
+        -- a record without a temperature is rejected, but the weather on its row is still used
+        INSERT INTO silver.wb_temperature (
+            country_name, iso3, year, avg_temp_c, n_records, n_weather_rows,
+            humidity_pct, wind_speed_ms, wind_speed_max_ms, era5_temp_c, precip_mm,
+            temp_max_c, temp_min_c, capital_city, latitude, longitude
+        )
+        SELECT
+            t.country_name,
+            MAX(c.iso3),
+            t.year,
+            AVG(t.avg_temp),
+            COUNT(t.avg_temp),
+            SUM(CASE WHEN t.record_type = 'weather' THEN 1 ELSE 0 END),
+            MAX(t.humidity_pct), MAX(t.wind_speed_ms), MAX(t.wind_speed_max_ms),
+            MAX(t.era5_temp_c), MAX(t.precip_mm), MAX(t.temp_max_c), MAX(t.temp_min_c),
+            MAX(t.capital_city), MAX(t.latitude), MAX(t.longitude)
+        FROM #temp t
+        LEFT JOIN silver.country c ON c.country_name = t.country_name
+        WHERE t.failed_column IS NULL OR t.failed_column = 'avg_temp'
+        GROUP BY t.country_name, t.year
+        HAVING COUNT(t.avg_temp) > 0
+            OR COUNT(t.humidity_pct) + COUNT(t.wind_speed_ms) + COUNT(t.wind_speed_max_ms)
+             + COUNT(t.precip_mm) + COUNT(t.era5_temp_c) + COUNT(t.temp_max_c) + COUNT(t.temp_min_c) > 0;
         SET @rows = @@ROWCOUNT;
+
+        -- weather condition: the year against the country's previous 30 years. A moving
+        -- normal keeps the warming trend out of the label (against the fixed 1961-1990
+        -- normal 84 % of the 2008-2013 crop-years would be 'Hot').
+        WITH trailing AS (   -- only years of the ERA5 series, which has no gaps
+            SELECT
+                country_name, year, era5_temp_c, precip_mm,
+                AVG(era5_temp_c)   OVER (PARTITION BY country_name ORDER BY year
+                                         ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS temp_prev30_mean,
+                STDEV(era5_temp_c) OVER (PARTITION BY country_name ORDER BY year
+                                         ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS temp_prev30_sd,
+                COUNT(era5_temp_c) OVER (PARTITION BY country_name ORDER BY year
+                                         ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS temp_prev30_n,
+                AVG(precip_mm)     OVER (PARTITION BY country_name ORDER BY year
+                                         ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS precip_prev30_mean,
+                STDEV(precip_mm)   OVER (PARTITION BY country_name ORDER BY year
+                                         ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS precip_prev30_sd,
+                COUNT(precip_mm)   OVER (PARTITION BY country_name ORDER BY year
+                                         ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS precip_prev30_n
+            FROM silver.wb_temperature
+            WHERE era5_temp_c IS NOT NULL OR humidity_pct IS NOT NULL OR precip_mm IS NOT NULL
+        ),
+        scored AS (
+            SELECT
+                country_name, year,
+                CASE WHEN temp_prev30_n = 30
+                     THEN (era5_temp_c - temp_prev30_mean) / NULLIF(temp_prev30_sd, 0) END   AS temp_z,
+                CASE WHEN precip_prev30_n = 30
+                     THEN (precip_mm - precip_prev30_mean) / NULLIF(precip_prev30_sd, 0) END AS precip_z
+            FROM trailing
+        ),
+        states AS (
+            SELECT
+                *,
+                CASE WHEN temp_z >=  @weather_z_threshold THEN 'Hot'
+                     WHEN temp_z <= -@weather_z_threshold THEN 'Cool'
+                     WHEN temp_z IS NOT NULL              THEN 'Normal' END   AS temp_state,
+                CASE WHEN precip_z <= -@weather_z_threshold THEN 'Dry'
+                     WHEN precip_z >=  @weather_z_threshold THEN 'Wet'
+                     WHEN precip_z IS NOT NULL              THEN 'Normal' END AS moisture_state
+            FROM scored
+        )
+        UPDATE t
+        SET era5_temp_z       = s.temp_z,
+            precip_z          = s.precip_z,
+            temp_state        = s.temp_state,
+            moisture_state    = s.moisture_state,
+            weather_condition = CASE WHEN s.temp_state IS NULL OR s.moisture_state IS NULL THEN NULL
+                                     WHEN s.temp_state = 'Normal' THEN s.moisture_state
+                                     WHEN s.moisture_state = 'Normal' THEN s.temp_state
+                                     ELSE s.temp_state + ' & ' + LOWER(s.moisture_state) END
+        FROM silver.wb_temperature t
+        JOIN states s ON s.country_name = t.country_name AND s.year = t.year;
 
         INSERT INTO silver.reject_log (source_table, business_key, column_name, raw_value, reason)
         SELECT
             @source,
-            CONCAT(country, ' | ', raw_year),
-            CASE WHEN year IS NULL THEN 'year' ELSE 'avg_temp' END,
-            CASE WHEN year IS NULL THEN raw_year ELSE raw_value END,
-            CASE WHEN year IS NULL THEN 'missing or invalid year'
-                 ELSE 'missing or non-numeric temperature'
+            CONCAT(CASE WHEN record_type = 'weather' THEN iso3 ELSE country END, ' | ', raw_year),
+            failed_column,
+            CASE failed_column
+                WHEN 'record_type' THEN record_type
+                WHEN 'year'        THEN raw_year
+                WHEN 'avg_temp'    THEN raw_avg_temp
+                WHEN 'iso3'        THEN iso3
+            END,
+            CASE failed_column
+                WHEN 'record_type' THEN 'unknown record_type'
+                WHEN 'year'        THEN 'missing or invalid year'
+                WHEN 'avg_temp'    THEN 'missing or non-numeric temperature'
+                WHEN 'iso3'        THEN 'ISO3 code not in the country reference (aggregate or territory)'
             END
-        FROM (
-            SELECT
-                TRIM(REPLACE(country, CHAR(13), ''))                             AS country,
-                TRIM(year)                                                       AS raw_year,
-                NULLIF(TRIM(REPLACE(avg_temp, CHAR(13), '')), '')                AS raw_value,
-                TRY_CAST(NULLIF(TRIM(year), '') AS INT)                          AS year,
-                TRY_CAST(NULLIF(TRIM(REPLACE(avg_temp, CHAR(13), '')), '') AS FLOAT) AS avg_temp
-            FROM bronze.wb_temperature
-        ) t
-        WHERE year IS NULL OR avg_temp IS NULL;
+        FROM #temp
+        WHERE failed_column IS NOT NULL;
         SET @rejected = @@ROWCOUNT;
+
+        -- bad weather cells (the row itself is kept); one entry per country-year and column
+        INSERT INTO silver.reject_log (source_table, business_key, column_name, raw_value, reason)
+        SELECT DISTINCT
+            'bronze.wb_temperature (weather cell)',
+            CONCAT(t.iso3, ' | ', t.raw_year),
+            v.column_name,
+            v.raw_value,
+            'missing, non-numeric or out-of-range weather value'
+        FROM #temp t
+        CROSS APPLY (VALUES
+            ('humidity_pct',      t.raw_humidity,  t.humidity_pct),
+            ('wind_speed_ms',     t.raw_wind,      t.wind_speed_ms),
+            ('wind_speed_max_ms', t.raw_wind_max,  t.wind_speed_max_ms),
+            ('precip_mm',         t.raw_precip,    t.precip_mm),
+            ('era5_temp_c',       t.raw_era5_temp, t.era5_temp_c),
+            ('temp_max_c',        t.raw_temp_max,  t.temp_max_c),
+            ('temp_min_c',        t.raw_temp_min,  t.temp_min_c)
+        ) v (column_name, raw_value, kept_value)
+        WHERE v.raw_value IS NOT NULL AND v.kept_value IS NULL
+          AND (t.failed_column IS NULL OR t.failed_column = 'avg_temp');
 
         INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
                                     start_time, end_time, rows_loaded, rows_rejected, status, message)
         VALUES (@batch_id, 'silver.load_silver', @source, @target,
                 @start_time, SYSDATETIME(), @rows, @rejected, 'SUCCESS',
-                'rows_loaded = country-years (city records averaged)');
+                CONCAT('rows_loaded = country-years (city records averaged, weather attached), weather z threshold ',
+                       @weather_z_threshold));
         PRINT '>> silver.wb_temperature: ' + CAST(@rows AS NVARCHAR(20)) + ' rows, '
             + CAST(@rejected AS NVARCHAR(20)) + ' rejected ('
             + CAST(DATEDIFF(MILLISECOND, @start_time, SYSDATETIME()) AS NVARCHAR(20)) + ' ms)';
@@ -584,198 +721,15 @@ BEGIN
             + CAST(@rejected AS NVARCHAR(20)) + ' rejected ('
             + CAST(DATEDIFF(MILLISECOND, @start_time, SYSDATETIME()) AS NVARCHAR(20)) + ' ms)';
 
-        ---------------------------------------------------------------
-        -- silver.wb_climate  (long: country x variable x year -> wide)
-        ---------------------------------------------------------------
-        SELECT @start_time = SYSDATETIME(), @target = 'silver.wb_climate', @source = 'bronze.wb_climate';
-        TRUNCATE TABLE silver.wb_climate;
-        DROP TABLE IF EXISTS #climate;
-
-        WITH typed AS (
-            SELECT
-                UPPER(TRIM(iso3))                                                    AS iso3,
-                TRIM(variable)                                                       AS variable,
-                TRIM(period)                                                         AS raw_period,
-                TRY_CAST(LEFT(TRIM(period), 4) AS INT)                               AS year,
-                NULLIF(TRIM(REPLACE(value, CHAR(13), '')), '')                       AS raw_value,
-                TRY_CAST(NULLIF(TRIM(REPLACE(value, CHAR(13), '')), '') AS FLOAT)    AS value
-            FROM bronze.wb_climate
-        ),
-        classified AS (
-            SELECT
-                c.country_name,
-                t.*,
-                CASE
-                    WHEN c.country_name IS NULL                              THEN 'iso3'
-                    WHEN t.variable NOT IN ('tas', 'hurs', 'pr')             THEN 'variable'
-                    WHEN t.year IS NULL                                      THEN 'period'
-                    WHEN t.value IS NULL
-                      OR (t.variable = 'tas'  AND t.value NOT BETWEEN -60 AND 60)
-                      OR (t.variable = 'hurs' AND t.value NOT BETWEEN 0 AND 100)
-                      OR (t.variable = 'pr'   AND t.value < 0)               THEN 'value'
-                END AS failed_column
-            FROM typed t
-            LEFT JOIN silver.country c ON c.iso3 = t.iso3
-        )
-        SELECT
-            *,
-            CASE WHEN failed_column IS NULL THEN
-                ROW_NUMBER() OVER (PARTITION BY failed_column, iso3, variable, year ORDER BY raw_period)
-            END AS rn
-        INTO #climate
-        FROM classified;
-
-        INSERT INTO silver.wb_climate (country_name, iso3, year, temp_c, humidity_pct, precip_mm)
-        SELECT
-            country_name,
-            iso3,
-            year,
-            MAX(CASE WHEN variable = 'tas'  THEN value END),
-            MAX(CASE WHEN variable = 'hurs' THEN value END),
-            MAX(CASE WHEN variable = 'pr'   THEN value END)
-        FROM #climate
-        WHERE failed_column IS NULL AND rn = 1
-        GROUP BY country_name, iso3, year;
-        SET @rows = @@ROWCOUNT;
-
-        INSERT INTO silver.reject_log (source_table, business_key, column_name, raw_value, reason)
-        SELECT
-            @source,
-            CONCAT(iso3, ' | ', variable, ' | ', raw_period),
-            ISNULL(failed_column, 'period'),
-            CASE failed_column
-                WHEN 'iso3'     THEN iso3
-                WHEN 'variable' THEN variable
-                WHEN 'period'   THEN raw_period
-                WHEN 'value'    THEN raw_value
-                ELSE raw_period
-            END,
-            CASE failed_column
-                WHEN 'iso3'     THEN 'ISO3 code not in the country reference (aggregate or territory)'
-                WHEN 'variable' THEN 'unknown climate variable'
-                WHEN 'period'   THEN 'missing or invalid period'
-                WHEN 'value'    THEN 'missing, non-numeric or out-of-range climate value'
-                ELSE 'duplicate country x variable x year (first row kept)'
-            END
-        FROM #climate
-        WHERE failed_column IS NOT NULL OR rn > 1;
-        SET @rejected = @@ROWCOUNT;
-
-        INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
-                                    start_time, end_time, rows_loaded, rows_rejected, status, message)
-        VALUES (@batch_id, 'silver.load_silver', @source, @target,
-                @start_time, SYSDATETIME(), @rows, @rejected, 'SUCCESS',
-                'rows_loaded = country-years (three variables per row)');
-        PRINT '>> silver.wb_climate: ' + CAST(@rows AS NVARCHAR(20)) + ' rows, '
-            + CAST(@rejected AS NVARCHAR(20)) + ' rejected ('
-            + CAST(DATEDIFF(MILLISECOND, @start_time, SYSDATETIME()) AS NVARCHAR(20)) + ' ms)';
-
-        ---------------------------------------------------------------
-        -- silver.nasa_power  (long: country x parameter x year -> wide)
-        ---------------------------------------------------------------
-        SELECT @start_time = SYSDATETIME(), @target = 'silver.nasa_power', @source = 'bronze.nasa_power';
-        TRUNCATE TABLE silver.nasa_power;
-        DROP TABLE IF EXISTS #power;
-
-        WITH typed AS (
-            SELECT
-                UPPER(TRIM(iso3))                                                    AS iso3,
-                TRIM(capital_city)                                                   AS capital_city,
-                TRY_CAST(NULLIF(TRIM(latitude), '') AS FLOAT)                        AS latitude,
-                TRY_CAST(NULLIF(TRIM(longitude), '') AS FLOAT)                       AS longitude,
-                TRIM(parameter)                                                      AS parameter,
-                TRIM(year)                                                           AS raw_year,
-                TRY_CAST(NULLIF(TRIM(year), '') AS INT)                              AS year,
-                NULLIF(TRIM(REPLACE(value, CHAR(13), '')), '')                       AS raw_value,
-                TRY_CAST(NULLIF(TRIM(REPLACE(value, CHAR(13), '')), '') AS FLOAT)    AS value
-            FROM bronze.nasa_power
-        ),
-        classified AS (
-            SELECT
-                c.country_name,
-                t.*,
-                CASE
-                    WHEN c.country_name IS NULL                                        THEN 'iso3'
-                    WHEN t.parameter NOT IN ('T2M_MAX', 'T2M_MIN', 'WS2M', 'WS2M_MAX') THEN 'parameter'
-                    WHEN t.year IS NULL                                                THEN 'year'
-                    WHEN t.value = -999                                                THEN 'fill'
-                    WHEN t.value IS NULL
-                      OR (t.parameter LIKE 'T2M%' AND t.value NOT BETWEEN -90 AND 60)
-                      OR (t.parameter LIKE 'WS2M%' AND t.value < 0)                    THEN 'value'
-                END AS failed_column
-            FROM typed t
-            LEFT JOIN silver.country c ON c.iso3 = t.iso3
-        )
-        SELECT
-            *,
-            CASE WHEN failed_column IS NULL THEN
-                ROW_NUMBER() OVER (PARTITION BY failed_column, iso3, parameter, year ORDER BY raw_value)
-            END AS rn
-        INTO #power
-        FROM classified;
-
-        INSERT INTO silver.nasa_power (
-            country_name, iso3, year, capital_city, latitude, longitude,
-            temp_max_c, temp_min_c, wind_speed_ms, wind_speed_max_ms
-        )
-        SELECT
-            country_name,
-            iso3,
-            year,
-            MAX(capital_city),
-            MAX(latitude),
-            MAX(longitude),
-            MAX(CASE WHEN parameter = 'T2M_MAX'  THEN value END),
-            MAX(CASE WHEN parameter = 'T2M_MIN'  THEN value END),
-            MAX(CASE WHEN parameter = 'WS2M'     THEN value END),
-            MAX(CASE WHEN parameter = 'WS2M_MAX' THEN value END)
-        FROM #power
-        WHERE failed_column IS NULL AND rn = 1
-        GROUP BY country_name, iso3, year;
-        SET @rows = @@ROWCOUNT;
-
-        INSERT INTO silver.reject_log (source_table, business_key, column_name, raw_value, reason)
-        SELECT
-            @source,
-            CONCAT(iso3, ' | ', parameter, ' | ', raw_year),
-            CASE WHEN failed_column IS NULL      THEN 'year'
-                 WHEN failed_column = 'fill'     THEN 'value'
-                 ELSE failed_column END,
-            CASE failed_column
-                WHEN 'iso3'      THEN iso3
-                WHEN 'parameter' THEN parameter
-                WHEN 'year'      THEN raw_year
-                WHEN 'fill'      THEN raw_value
-                WHEN 'value'     THEN raw_value
-                ELSE raw_year
-            END,
-            CASE failed_column
-                WHEN 'iso3'      THEN 'ISO3 code not in the country reference'
-                WHEN 'parameter' THEN 'unknown NASA POWER parameter'
-                WHEN 'year'      THEN 'missing or invalid year'
-                WHEN 'fill'      THEN 'NASA POWER fill value -999 (no data)'
-                WHEN 'value'     THEN 'missing, non-numeric or out-of-range weather value'
-                ELSE 'duplicate country x parameter x year (first row kept)'
-            END
-        FROM #power
-        WHERE failed_column IS NOT NULL OR rn > 1;
-        SET @rejected = @@ROWCOUNT;
-
-        INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
-                                    start_time, end_time, rows_loaded, rows_rejected, status, message)
-        VALUES (@batch_id, 'silver.load_silver', @source, @target,
-                @start_time, SYSDATETIME(), @rows, @rejected, 'SUCCESS',
-                'rows_loaded = country-years (four parameters per row)');
-        PRINT '>> silver.nasa_power: ' + CAST(@rows AS NVARCHAR(20)) + ' rows, '
-            + CAST(@rejected AS NVARCHAR(20)) + ' rejected ('
-            + CAST(DATEDIFF(MILLISECOND, @start_time, SYSDATETIME()) AS NVARCHAR(20)) + ' ms)';
-
+        IF @own_tran = 1 COMMIT TRANSACTION;
         PRINT '================================================';
         PRINT 'Silver load completed in '
             + CAST(DATEDIFF(SECOND, @batch_start, SYSDATETIME()) AS NVARCHAR(20)) + ' s';
         PRINT '================================================';
     END TRY
     BEGIN CATCH
+        IF @own_tran = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF XACT_STATE() <> -1   -- a doomed outer transaction cannot write the log row
         INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
                                     start_time, end_time, status, message)
         VALUES (@batch_id, 'silver.load_silver', ISNULL(@source, '(none)'), ISNULL(@target, '(none)'),

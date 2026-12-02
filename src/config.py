@@ -9,12 +9,13 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
-SOURCE_DIR = DATA_DIR / "raw"            # the six source files
+SOURCE_DIR = DATA_DIR / "raw"            # the four source files Bronze loads
+DOWNLOAD_DIR = DATA_DIR / "source"      # downloads merged into raw/temp.csv
 REFERENCE_DIR = DATA_DIR / "reference"  # seed tables written for the project
 GOLD_DIR = DATA_DIR / "exports"         # Gold layer exported by src.ingest.pipeline
 FIGURES_DIR = PROJECT_ROOT / "reports" / "figures"
 
-# Gold fact window: the years where the four Kaggle sources overlap
+# Gold fact window: the years where the four sources overlap
 # (temperature ends in 2013, pesticides start in 1990).
 ANALYSIS_START_YEAR = 1990
 ANALYSIS_END_YEAR = 2013
@@ -65,12 +66,23 @@ RAIN_BANDS = [
     ("Very humid", 2000.0, 100000.0),
 ]
 
-# Weather sources (data/raw/climate_era5.csv and data/raw/weather_nasa_power.csv,
-# downloaded by src.ingest.fetch_weather). Source variable -> Silver column.
-CLIMATE_VARIABLES = {"tas": "temp_c", "hurs": "humidity_pct", "pr": "precip_mm"}
+# Weather downloads (data/source/climate_era5.csv and data/source/weather_nasa_power.csv,
+# by src.ingest.fetch_weather), merged into data/raw/temp.csv by
+# src.ingest.build_temp_weather. Source variable -> column.
+CLIMATE_VARIABLES = {"tas": "era5_temp_c", "hurs": "humidity_pct", "pr": "precip_mm"}
 POWER_PARAMETERS = {"T2M_MAX": "temp_max_c", "T2M_MIN": "temp_min_c",
                     "WS2M": "wind_speed_ms", "WS2M_MAX": "wind_speed_max_ms"}
-POWER_FILL_VALUE = -999.0
+# Accepted range of each weather column; anything else (e.g. the NASA fill value -999) is
+# not kept in Silver.
+WEATHER_RANGES = {
+    "humidity_pct": (0, 100),
+    "wind_speed_ms": (0, float("inf")),
+    "wind_speed_max_ms": (0, float("inf")),
+    "precip_mm": (0, float("inf")),
+    "era5_temp_c": (-60, 60),
+    "temp_max_c": (-90, 60),
+    "temp_min_c": (-90, 60),
+}
 
 # ERA5 anomalies use the same fixed 1961-1990 normal as the temperature anomaly.
 # The z-scores (and so the weather condition) use a moving normal instead: the

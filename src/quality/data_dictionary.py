@@ -50,62 +50,89 @@ WEATHER_GOLD = {
     "temp_state": ("Cool / Normal / Hot: ERA5 temperature z <= -1, between, >= +1 (vs the previous 30 years)", ""),
     "moisture_state": ("Dry / Normal / Wet: precipitation z <= -1, between, >= +1 (vs the previous 30 years)", ""),
 }
-CLIMATE_SOURCE = "silver.wb_climate (ERA5)"
-POWER_SOURCE = "silver.nasa_power (NASA POWER)"
+CLIMATE_SOURCE = "silver.wb_temperature (ERA5)"
+POWER_SOURCE = "silver.wb_temperature (NASA POWER)"
 
-# (table, column) -> (definition, source, quality_rule); "*" matches any table
+RAW_TEMP = "data/raw/temp.csv"
+
+# columns whose meaning changed when the weather joined the temperature table: the text
+# below replaces the one in the current dictionary
+CHANGED = {("bronze.wb_temperature", "country"), ("bronze.wb_temperature", "avg_temp"),
+           ("silver.wb_temperature", "avg_temp_c"), ("silver.wb_temperature", "n_records")}
+
+# (table, column) -> (definition, source, quality_rule)
 NEW_COLUMNS = {
-    ("bronze.wb_climate", "iso3"): ("ISO3 code of the country, aggregate or territory, as received",
-                                    "data/raw/climate_era5.csv", "none (raw text)"),
-    ("bronze.wb_climate", "variable"): ("Climate variable: tas (mean temperature, deg C), hurs (relative "
-                                        "humidity, %), pr (precipitation, mm per year)",
-                                        "data/raw/climate_era5.csv", "none (raw text)"),
-    ("bronze.wb_climate", "period"): ("Year of the annual value, as received (labelled by mid-year, "
-                                      "e.g. 1990-07)", "data/raw/climate_era5.csv", "none (raw text)"),
-    ("bronze.wb_climate", "value"): ("Annual value of the variable, as received",
-                                     "data/raw/climate_era5.csv", "none (raw text)"),
-    ("bronze.nasa_power", "iso3"): ("ISO3 code of the country, as received", "data/raw/weather_nasa_power.csv",
-                                    "none (raw text)"),
-    ("bronze.nasa_power", "capital_city"): ("Capital city whose coordinates were queried (World Bank country API)",
-                                            "data/raw/weather_nasa_power.csv", "none (raw text)"),
-    ("bronze.nasa_power", "latitude"): ("Latitude of the capital (decimal degrees), as received",
-                                        "data/raw/weather_nasa_power.csv", "none (raw text)"),
-    ("bronze.nasa_power", "longitude"): ("Longitude of the capital (decimal degrees), as received",
-                                         "data/raw/weather_nasa_power.csv", "none (raw text)"),
-    ("bronze.nasa_power", "parameter"): ("NASA POWER parameter: T2M_MAX, T2M_MIN, WS2M, WS2M_MAX",
-                                         "data/raw/weather_nasa_power.csv", "none (raw text)"),
-    ("bronze.nasa_power", "year"): ("Calendar year, as received", "data/raw/weather_nasa_power.csv",
-                                    "none (raw text)"),
-    ("bronze.nasa_power", "value"): ("Annual value (POWER month 13), as received; -999 means no data",
-                                     "data/raw/weather_nasa_power.csv", "none (raw text)"),
-    ("silver.wb_climate", "country_name"): ("Conformed country name (ISO3 matched to silver.country)",
-                                            "bronze.wb_climate", "ISO3 in silver.country (else rejected)"),
-    ("silver.wb_climate", "iso3"): ("ISO 3166-1 alpha-3 country code", "bronze.wb_climate", ""),
-    ("silver.wb_climate", "year"): ("Calendar year", "bronze.wb_climate",
-                                    "no gaps per country (check climate_series_without_gaps)"),
-    ("silver.wb_climate", "temp_c"): ("Mean annual temperature, ERA5 country average (deg C)",
-                                      "bronze.wb_climate (variable tas)", "between -60 and 60 (else rejected)"),
-    ("silver.wb_climate", "humidity_pct"): ("Mean relative humidity, ERA5 country average (%)",
-                                            "bronze.wb_climate (variable hurs)", "between 0 and 100 (else rejected)"),
-    ("silver.wb_climate", "precip_mm"): ("Annual precipitation, ERA5 country average (mm)",
-                                         "bronze.wb_climate (variable pr)", ">= 0 (else rejected)"),
-    ("silver.nasa_power", "country_name"): ("Conformed country name (ISO3 matched to silver.country)",
-                                            "bronze.nasa_power", "ISO3 in silver.country (else rejected)"),
-    ("silver.nasa_power", "iso3"): ("ISO 3166-1 alpha-3 country code", "bronze.nasa_power", ""),
-    ("silver.nasa_power", "year"): ("Calendar year", "bronze.nasa_power", ""),
-    ("silver.nasa_power", "capital_city"): ("Capital city the values describe", "bronze.nasa_power", ""),
-    ("silver.nasa_power", "latitude"): ("Latitude of the capital (decimal degrees)", "bronze.nasa_power", ""),
-    ("silver.nasa_power", "longitude"): ("Longitude of the capital (decimal degrees)", "bronze.nasa_power", ""),
-    ("silver.nasa_power", "temp_max_c"): ("Highest temperature of the year at the capital (deg C)",
-                                          "bronze.nasa_power (T2M_MAX)", "-999 fill value rejected; >= temp_min_c"),
-    ("silver.nasa_power", "temp_min_c"): ("Lowest temperature of the year at the capital (deg C)",
-                                          "bronze.nasa_power (T2M_MIN)", "-999 fill value rejected"),
-    ("silver.nasa_power", "wind_speed_ms"): ("Mean wind speed at 2 m at the capital (m/s)",
-                                             "bronze.nasa_power (WS2M)", ">= 0 (else rejected)"),
-    ("silver.nasa_power", "wind_speed_max_ms"): ("Highest wind speed of the year at 2 m at the capital (m/s)",
-                                                 "bronze.nasa_power (WS2M_MAX)", ">= wind_speed_ms"),
-    ("silver.wb_climate", "dwh_create_date"): ("When the pipeline wrote the row", "bronze.wb_climate", ""),
-    ("silver.nasa_power", "dwh_create_date"): ("When the pipeline wrote the row", "bronze.nasa_power", ""),
+    ("bronze.wb_temperature", "country"): (
+        "Country name; several city/station records per country-year (blank for weather-only rows of codes "
+        "outside the reference)", RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "avg_temp"): (
+        "Annual average temperature (\u00b0C) as received from Kaggle; blank when missing and on weather-only rows",
+        RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "humidity_pct"): ("Relative humidity, ERA5 country average (%), as received",
+                                                RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "wind_speed_ms"): ("Mean wind speed at 2 m at the capital (NASA WS2M, m/s), as received",
+                                                 RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "weather_condition"): (
+        "Weather condition of the year, e.g. 'Hot & dry'; calculated when the file is built, from ERA5 temperature "
+        "and precipitation against the previous 30 years", RAW_TEMP,
+        "equals silver.wb_temperature (check weather_condition_matches_rule)"),
+    ("bronze.wb_temperature", "wind_speed_max_ms"): ("Highest wind speed of the year at the capital (NASA WS2M_MAX, "
+                                                     "m/s), as received", RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "precip_mm"): ("Precipitation, ERA5 country average (mm per year), as received",
+                                             RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "era5_temp_c"): ("Mean air temperature, ERA5 country average (deg C), as received",
+                                               RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "temp_max_c"): ("Highest temperature of the year at the capital (NASA T2M_MAX, deg C), "
+                                              "as received; -999 means no data", RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "temp_min_c"): ("Lowest temperature of the year at the capital (NASA T2M_MIN, deg C), "
+                                              "as received; -999 means no data", RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "iso3"): ("ISO3 code the weather columns were matched on", RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "capital_city"): ("Capital city whose coordinates NASA POWER was queried at",
+                                                RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "latitude"): ("Latitude of the capital (decimal degrees), as received",
+                                            RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "longitude"): ("Longitude of the capital (decimal degrees), as received",
+                                             RAW_TEMP, "none (raw text)"),
+    ("bronze.wb_temperature", "record_type"): ("temperature = a row of temp.csv; weather = a country-year only the "
+                                               "weather downloads have", RAW_TEMP, "none (raw text)"),
+    ("silver.wb_temperature", "iso3"): ("ISO 3166-1 alpha-3 country code", "silver.country", ""),
+    ("silver.wb_temperature", "avg_temp_c"): (
+        "Mean annual temperature (\u00b0C) of the country's city records; NULL in a weather-only year",
+        "bronze.wb_temperature", "records without a temperature rejected; between -30 and 45"),
+    ("silver.wb_temperature", "n_records"): ("Number of city/station records averaged (0 in a weather-only year)",
+                                             "bronze.wb_temperature", ""),
+    ("silver.wb_temperature", "n_weather_rows"): ("1 when Bronze has a weather-only row for this country-year, else 0",
+                                                  "bronze.wb_temperature",
+                                                  "n_records + n_weather_rows + rejects = raw rows"),
+    ("silver.wb_temperature", "humidity_pct"): ("Mean relative humidity, ERA5 country average (%)",
+                                                "bronze.wb_temperature", "between 0 and 100 (else NULL and logged)"),
+    ("silver.wb_temperature", "wind_speed_ms"): ("Mean wind speed at 2 m at the capital (NASA WS2M, m/s)",
+                                                 "bronze.wb_temperature", ">= 0 (else NULL and logged)"),
+    ("silver.wb_temperature", "wind_speed_max_ms"): ("Highest wind speed of the year at the capital (NASA WS2M_MAX, m/s)",
+                                                     "bronze.wb_temperature", ">= wind_speed_ms"),
+    ("silver.wb_temperature", "weather_condition"): ("Weather condition of the year: temperature state x moisture "
+                                                     "state, e.g. 'Hot & dry'", "derived in silver.load_silver",
+                                                     "same label as Gold (check weather_condition_matches_rule)"),
+    ("silver.wb_temperature", "temp_state"): ("Cool / Normal / Hot: era5_temp_z <= -1, between, >= +1",
+                                              "derived in silver.load_silver", ""),
+    ("silver.wb_temperature", "moisture_state"): ("Dry / Normal / Wet: precip_z <= -1, between, >= +1",
+                                                  "derived in silver.load_silver", ""),
+    ("silver.wb_temperature", "era5_temp_c"): ("Mean annual temperature, ERA5 country average (deg C)",
+                                               "bronze.wb_temperature", "between -60 and 60; no gaps per country "
+                                               "(check climate_series_without_gaps)"),
+    ("silver.wb_temperature", "era5_temp_z"): ("era5_temp_c minus the mean of the previous 30 years, divided by their "
+                                               "standard deviation", "derived in silver.load_silver", ""),
+    ("silver.wb_temperature", "precip_mm"): ("Annual precipitation, ERA5 country average (mm)",
+                                             "bronze.wb_temperature", ">= 0 (else NULL and logged)"),
+    ("silver.wb_temperature", "precip_z"): ("precip_mm minus the mean of the previous 30 years, divided by their "
+                                            "standard deviation", "derived in silver.load_silver", ""),
+    ("silver.wb_temperature", "temp_max_c"): ("Highest temperature of the year at the capital (NASA T2M_MAX, deg C)",
+                                              "bronze.wb_temperature", "-999 fill value not kept; >= temp_min_c"),
+    ("silver.wb_temperature", "temp_min_c"): ("Lowest temperature of the year at the capital (NASA T2M_MIN, deg C)",
+                                              "bronze.wb_temperature", "-999 fill value not kept"),
+    ("silver.wb_temperature", "capital_city"): ("Capital city the NASA values describe", "bronze.wb_temperature", ""),
+    ("silver.wb_temperature", "latitude"): ("Latitude of the capital (decimal degrees)", "bronze.wb_temperature", ""),
+    ("silver.wb_temperature", "longitude"): ("Longitude of the capital (decimal degrees)", "bronze.wb_temperature", ""),
     ("gold.dim_weather_condition", "weather_condition_key"): ("Surrogate key of the weather condition",
                                                               "condition definitions (static)", "primary key"),
     ("gold.dim_weather_condition", "weather_condition"): ("Condition label, e.g. 'Hot & dry' (9 conditions)",
@@ -129,6 +156,9 @@ RENAMED = {"bronze.ref_country": "ref.country", "bronze.ref_country_alias": "ref
 RENAMED_TEXT = {
     "bronze_rows_equal_kept_rows_plus_rejects": "raw_rows_equal_kept_rows_plus_rejects",
     "bronze_rows_have_provenance": "raw_rows_have_provenance",
+    "data/raw/temp.csv": "data/raw/temp.csv",
+    "silver.wb_climate (ERA5)": "silver.wb_temperature (ERA5)",
+    "silver.nasa_power (NASA POWER)": "silver.wb_temperature (NASA POWER)",
     "bronze rows = kept rows + rejected rows": "raw rows = kept rows + rejected rows",
     "all bronze tables (silver.load_silver)": "all ref and Bronze tables (silver.load_silver)",
 }
@@ -179,7 +209,7 @@ def build(engine) -> tuple[pd.DataFrame, list[str]]:
         table, column = f"{r.TABLE_SCHEMA}.{r.TABLE_NAME}", r.COLUMN_NAME
         entry = {"layer": r.TABLE_SCHEMA, "table": table, "column": column, "data_type": _sql_type(r),
                  "pii_flag": "no", "nullable": "yes" if r.IS_NULLABLE == "YES" else "no"}
-        if (table, column) in known:
+        if (table, column) in known and (table, column) not in CHANGED:
             k = known[(table, column)]
             entry.update(definition=k.definition, source=k.source, pii_flag=k.pii_flag, quality_rule=k.quality_rule)
         elif (table, column) in NEW_COLUMNS:
@@ -193,9 +223,7 @@ def build(engine) -> tuple[pd.DataFrame, list[str]]:
             entry.update(definition=d, source=src, quality_rule=q)
         elif column in ("source_file", "ingested_at") and (r.TABLE_SCHEMA, column) in by_column:
             k = by_column[(r.TABLE_SCHEMA if r.TABLE_SCHEMA != "ref" else "bronze", column)]
-            file = {"bronze.wb_climate": "data/raw/climate_era5.csv",
-                    "bronze.nasa_power": "data/raw/weather_nasa_power.csv"}.get(table, k.source)
-            entry.update(definition=k.definition, source=file, quality_rule=k.quality_rule)
+            entry.update(definition=k.definition, source=k.source, quality_rule=k.quality_rule)
         elif (r.TABLE_SCHEMA, column) in by_column:   # same column elsewhere in the layer
             k = by_column[(r.TABLE_SCHEMA, column)]
             entry.update(definition=k.definition, source=k.source if r.TABLE_SCHEMA != "gold" else table,

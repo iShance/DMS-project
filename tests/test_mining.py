@@ -76,3 +76,12 @@ def test_scoring_reproduces_the_reported_model_and_is_complete():
         threshold = runs.set_index("model_name").loc[name, "threshold"]
         assert (p.predicted_shock == (p.shock_probability >= threshold)).all(), name
     assert preds.run_id.nunique() == 1 and preds.model_version.notna().all()
+
+
+def test_unknown_pesticide_change_is_not_called_stable(ml):
+    """1990 has no previous pesticide year: those crop-years must not count as 'stable'."""
+    items = mn.transactions(ml)
+    unknown = ml.pesticide_yoy_pct.isna()
+    assert unknown.sum() > 0
+    assert (items["pesticide_change=unknown"] == unknown).all()
+    assert not items.loc[unknown, "pesticide_change=stable"].any()

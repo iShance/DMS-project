@@ -8,11 +8,11 @@ The conventions AgriPulse follows, in SQL Server and in Python.
 - Seven schemas, one per layer: `ref`, `bronze`, `silver`, `gold`, `semantic`, `ml`, `audit`.
 - **ref** holds the master data written by the team (`ref.country`, `ref.country_alias`). They are not
   sources, so they are not in Bronze. The load view is `ref.v_<table>_load`.
-- **Bronze** has exactly one table per source file, named after the publisher and content:
-  `<publisher>_<content>`, e.g. `bronze.fao_yield`, `bronze.wb_rainfall`, `bronze.wb_climate`,
-  `bronze.nasa_power` (`fao` = FAO, `wb` = World Bank, `nasa` = NASA POWER). Columns keep the order and
+- **Bronze** has exactly one table per file in `data/raw`, named after the publisher and content:
+  `<publisher>_<content>`: `bronze.fao_yield`, `bronze.wb_rainfall`, `bronze.wb_temperature`,
+  `bronze.fao_pesticides` (`fao` = FAO, `wb` = World Bank). Columns keep the order and
   meaning of the CSV header. The load view for each table is `bronze.v_<table>_load`.
-- **Silver** tables keep the Bronze table's name (`silver.fao_yield`, `silver.wb_climate`, ...);
+- **Silver** tables keep the Bronze table's name (`silver.fao_yield`, `silver.wb_temperature`, ...);
   the reference tables become `silver.country` and `silver.country_alias`, and rejected rows go to
   `silver.reject_log`.
 - **Gold:** `dim_<entity>` for dimensions, `fact_<grain>` for facts (`fact_crop_year`: one row per

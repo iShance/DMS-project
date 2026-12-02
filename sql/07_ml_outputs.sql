@@ -62,7 +62,7 @@ CREATE TABLE ml.shock_prediction (
 GO
 
 -- ---------------------------------------------------------------------------
--- RQ1. Can shocks be detected in advance? Detection and false-alarm rates of
+-- RQ1. Can shocks be detected early (in the season, before national statistics)? Detection and false-alarm rates of
 -- every stored model run, recomputed in SQL from the predictions.
 -- GRAIN: one row per run x model.
 -- ---------------------------------------------------------------------------

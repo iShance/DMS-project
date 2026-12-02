@@ -6,7 +6,7 @@ Gold layer: star schema at the grain  country x crop x year  (1990-2013).
 Run after 02_silver.sql.
     Part 1  dimensions and the fact table
     Part 2  gold.load_gold: yield history features, shock label, weather
-            features and condition, star schema load
+            anomalies, star schema load
 Load with:  EXEC gold.load_gold;
 
 WARNING: executing this whole script drops and recreates the Gold tables,
@@ -88,11 +88,9 @@ GO
 
 -- Weather condition of a country-year: how the year's temperature and
 -- precipitation (ERA5 country averages) compare with the country's climate of
--- the previous 30 years (a moving normal), in standard deviations (z). Derived,
--- because neither weather source reports a condition: |z| >= 1 marks an
--- unusual year. A moving normal keeps the warming trend out of the label
--- (against the fixed 1961-1990 normal 84 % of the 2008-2013 crop-years would
--- be 'Hot').
+-- the previous 30 years (a moving normal), in standard deviations (z): |z| >= 1
+-- marks an unusual year. The states are derived in silver.load_silver and
+-- stored in silver.wb_temperature; Gold only looks up their key here.
 --   temp_state      Cool (z <= -1), Normal, Hot (z >= +1)
 --   moisture_state  Dry  (z <= -1), Normal, Wet (z >= +1)
 CREATE TABLE gold.dim_weather_condition (
@@ -129,7 +127,7 @@ CREATE TABLE gold.fact_crop_year (
     pesticides_tonnes     FLOAT   NOT NULL,
     pesticide_intensity   FLOAT   NOT NULL, -- LOG10(1 + tonnes)
     pesticide_yoy_pct     FLOAT,
-    -- weather features (World Bank CCKP ERA5 country averages, NASA POWER at the capital)
+    -- weather features from silver.wb_temperature (ERA5 country averages, NASA POWER at the capital)
     era5_temp_c             FLOAT,          -- mean temperature (ERA5, country average)
     era5_temp_anomaly_c     FLOAT,          -- vs the country's 1961-1990 mean
     era5_temp_z             FLOAT,          -- vs the previous 30 years, in standard deviations
@@ -172,19 +170,15 @@ Feature engineering
     pesticides      pesticide_intensity = LOG10(1 + tonnes)
                     pesticide_yoy_pct   = tonnes / LAG(tonnes) - 1
     climate band    country temperature normal x rainfall normal
-    weather (ERA5)  anomalies of temperature, humidity and precipitation
-                    against the country's 1961-1990 mean; z-scores of
-                    temperature and precipitation against the previous 30
-                    years (AVG / STDEV ... ROWS BETWEEN 30 PRECEDING AND
-                    1 PRECEDING), i.e. a moving normal known before the season
-    weather (NASA)  max/min temperature and wind speed at the capital city
-    weather cond.   temp_state x moisture_state from the two z-scores
-                    (|z| >= @weather_z_threshold), see dim_weather_condition
+    weather         anomalies of ERA5 temperature, humidity and precipitation
+                    against the country's 1961-1990 mean; the z-scores, states,
+                    max/min temperature and wind speed are read as they are
+                    from silver.wb_temperature
+    weather cond.   temp_state x moisture_state, see dim_weather_condition
 
-A fact row is kept only when the yield label and the four original sources
-(yield, rainfall, temperature, pesticides) exist. The two weather sources are
-attached with LEFT JOIN, so they never remove a crop-year; the check
-fact_weather_complete proves that every row has them.
+A fact row is kept only when the yield label and the four sources (yield,
+rainfall, temperature, pesticides) exist. A missing weather value never removes
+a crop-year; the check fact_weather_complete proves that every row has them all.
 Each Gold table writes one row to audit.load_log.
 
 Usage
@@ -197,8 +191,7 @@ CREATE OR ALTER PROCEDURE gold.load_gold
     @shock_threshold_pct FLOAT = -15.0,
     @min_baseline_years  INT   = 3,
     @start_year          INT   = 1990,
-    @end_year            INT   = 2013,
-    @weather_z_threshold FLOAT = 1.0
+    @end_year            INT   = 2013
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -207,7 +200,12 @@ BEGIN
     DECLARE @start_time DATETIME2, @batch_start DATETIME2, @rows BIGINT, @target NVARCHAR(200);
     DECLARE @min_year INT, @max_year INT;
 
+    -- one transaction per load: if a step fails, the layer stays as it was before the call
+    -- (a caller that already opened a transaction keeps control of it)
+    DECLARE @own_tran BIT = CASE WHEN @@TRANCOUNT = 0 THEN 1 ELSE 0 END;
+
     BEGIN TRY
+        IF @own_tran = 1 BEGIN TRANSACTION;
         SET @batch_start = SYSDATETIME();
         PRINT '================================================';
         PRINT 'Loading Gold layer';
@@ -224,7 +222,7 @@ BEGIN
         FROM silver.wb_temperature
         WHERE year BETWEEN 1961 AND 1990
         GROUP BY country_name
-        HAVING COUNT(*) >= 20;
+        HAVING COUNT(avg_temp_c) >= 20;
 
         SELECT country_name, AVG(rainfall_mm) AS rainfall_normal_mm
         INTO #rain_normal
@@ -235,65 +233,35 @@ BEGIN
         -- ERA5 1961-1990 climate normals (fixed baseline of the anomalies)
         SELECT
             country_name,
-            AVG(temp_c)        AS temp_mean,
+            AVG(era5_temp_c)   AS temp_mean,
             AVG(humidity_pct)  AS humidity_mean,
             AVG(precip_mm)     AS precip_mean
         INTO #climate_normal
-        FROM silver.wb_climate
+        FROM silver.wb_temperature
         WHERE year BETWEEN 1961 AND 1990
         GROUP BY country_name
-        HAVING COUNT(temp_c) >= 20 AND COUNT(humidity_pct) >= 20 AND COUNT(precip_mm) >= 20;
+        HAVING COUNT(era5_temp_c) >= 20 AND COUNT(humidity_pct) >= 20 AND COUNT(precip_mm) >= 20;
 
         ---------------------------------------------------------------
-        -- 1b. ERA5 weather features and condition per country-year
+        -- 1b. ERA5 anomalies per country-year (z-scores and states come from Silver)
         ---------------------------------------------------------------
-        WITH trailing AS (   -- moving normal: the previous 30 years (silver.wb_climate has no gaps)
-            SELECT
-                w.*,
-                AVG(temp_c)      OVER (PARTITION BY country_name ORDER BY year
-                                       ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS temp_prev30_mean,
-                STDEV(temp_c)    OVER (PARTITION BY country_name ORDER BY year
-                                       ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS temp_prev30_sd,
-                COUNT(temp_c)    OVER (PARTITION BY country_name ORDER BY year
-                                       ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS temp_prev30_n,
-                AVG(precip_mm)   OVER (PARTITION BY country_name ORDER BY year
-                                       ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS precip_prev30_mean,
-                STDEV(precip_mm) OVER (PARTITION BY country_name ORDER BY year
-                                       ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS precip_prev30_sd,
-                COUNT(precip_mm) OVER (PARTITION BY country_name ORDER BY year
-                                       ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS precip_prev30_n
-            FROM silver.wb_climate w
-        ),
-        scored AS (
-            SELECT
-                t.country_name,
-                t.year,
-                t.temp_c                                                    AS era5_temp_c,
-                t.temp_c - n.temp_mean                                      AS era5_temp_anomaly_c,
-                CASE WHEN t.temp_prev30_n = 30
-                     THEN (t.temp_c - t.temp_prev30_mean) / NULLIF(t.temp_prev30_sd, 0) END
-                                                                            AS era5_temp_z,
-                t.humidity_pct,
-                t.humidity_pct - n.humidity_mean                            AS humidity_anomaly_pp,
-                t.precip_mm,
-                CASE WHEN n.precip_mean > 0
-                     THEN (t.precip_mm / n.precip_mean - 1) * 100 END       AS precip_anomaly_pct,
-                CASE WHEN t.precip_prev30_n = 30
-                     THEN (t.precip_mm - t.precip_prev30_mean) / NULLIF(t.precip_prev30_sd, 0) END
-                                                                            AS precip_z
-            FROM trailing t
-            JOIN #climate_normal n ON n.country_name = t.country_name
-        )
         SELECT
-            *,
-            CASE WHEN era5_temp_z >=  @weather_z_threshold THEN 'Hot'
-                 WHEN era5_temp_z <= -@weather_z_threshold THEN 'Cool'
-                 WHEN era5_temp_z IS NOT NULL              THEN 'Normal' END AS temp_state,
-            CASE WHEN precip_z <= -@weather_z_threshold THEN 'Dry'
-                 WHEN precip_z >=  @weather_z_threshold THEN 'Wet'
-                 WHEN precip_z IS NOT NULL              THEN 'Normal' END    AS moisture_state
+            t.country_name,
+            t.year,
+            t.era5_temp_c,
+            t.era5_temp_c - n.temp_mean                              AS era5_temp_anomaly_c,
+            t.era5_temp_z,
+            t.humidity_pct,
+            t.humidity_pct - n.humidity_mean                         AS humidity_anomaly_pp,
+            t.precip_mm,
+            CASE WHEN n.precip_mean > 0
+                 THEN (t.precip_mm / n.precip_mean - 1) * 100 END    AS precip_anomaly_pct,
+            t.precip_z,
+            t.temp_state,
+            t.moisture_state
         INTO #climate_features
-        FROM scored;
+        FROM silver.wb_temperature t
+        JOIN #climate_normal n ON n.country_name = t.country_name;
 
         ---------------------------------------------------------------
         -- 2. Yield history features (densified series + window functions)
@@ -405,8 +373,8 @@ BEGIN
         FROM lagged;
 
         ---------------------------------------------------------------
-        -- 4. Integrate the sources: inner joins on the four original sources
-        --    (complete rows only), LEFT JOINs on the two weather sources
+        -- 4. Integrate the four sources: inner joins (complete rows only),
+        --    LEFT JOIN on the weather features
         ---------------------------------------------------------------
         SELECT
             yf.*,
@@ -426,18 +394,18 @@ BEGIN
             cf.humidity_pct, cf.humidity_anomaly_pp,
             cf.precip_mm, cf.precip_anomaly_pct, cf.precip_z,
             cf.temp_state, cf.moisture_state,
-            np.temp_max_c, np.temp_min_c, np.wind_speed_ms, np.wind_speed_max_ms
+            t.temp_max_c, t.temp_min_c, t.wind_speed_ms, t.wind_speed_max_ms
         INTO #stage
         FROM #yield_features yf
         JOIN silver.country c         ON c.country_name = yf.country_name
         JOIN silver.wb_rainfall r     ON r.country_name = yf.country_name AND r.year = yf.year
         JOIN #rain_normal rn          ON rn.country_name = yf.country_name
         JOIN silver.wb_temperature t  ON t.country_name = yf.country_name AND t.year = yf.year
+                                     AND t.avg_temp_c IS NOT NULL   -- not a weather-only year
         JOIN #temp_normal tn          ON tn.country_name = yf.country_name
         JOIN #pest_features p         ON p.country_name = yf.country_name AND p.year = yf.year
-        -- the weather sources add columns, never remove crop-years
+        -- the weather features add columns, never remove crop-years
         LEFT JOIN #climate_features cf ON cf.country_name = yf.country_name AND cf.year = yf.year
-        LEFT JOIN silver.nasa_power np ON np.country_name = yf.country_name AND np.year = yf.year
         WHERE yf.year BETWEEN @start_year AND @end_year
           AND yf.is_shock IS NOT NULL;
 
@@ -613,17 +581,19 @@ BEGIN
                                     start_time, end_time, rows_loaded, status, message)
         VALUES (@batch_id, 'gold.load_gold', 'silver.* (yield, rainfall, temperature, pesticides)',
                 'gold.fact_crop_year', @start_time, SYSDATETIME(), @rows, 'SUCCESS',
-                CONCAT('shock threshold ', @shock_threshold_pct, ' %, years ', @start_year, '-', @end_year,
-                       ', weather z threshold ', @weather_z_threshold));
+                CONCAT('shock threshold ', @shock_threshold_pct, ' %, years ', @start_year, '-', @end_year));
         PRINT '>> gold.fact_crop_year: ' + CAST(@rows AS NVARCHAR(20)) + ' rows ('
             + CAST(DATEDIFF(MILLISECOND, @start_time, SYSDATETIME()) AS NVARCHAR(20)) + ' ms)';
 
+        IF @own_tran = 1 COMMIT TRANSACTION;
         PRINT '================================================';
         PRINT 'Gold load completed in '
             + CAST(DATEDIFF(SECOND, @batch_start, SYSDATETIME()) AS NVARCHAR(20)) + ' s';
         PRINT '================================================';
     END TRY
     BEGIN CATCH
+        IF @own_tran = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF XACT_STATE() <> -1   -- a doomed outer transaction cannot write the log row
         INSERT INTO audit.load_log (batch_id, procedure_name, source_name, target_table,
                                     start_time, end_time, status, message)
         VALUES (@batch_id, 'gold.load_gold', 'silver.*', 'gold.*',

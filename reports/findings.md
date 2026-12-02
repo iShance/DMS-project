@@ -8,7 +8,7 @@ notebooks (`notebooks/01-03`); the tables are in `reports/tables/` and the figur
 
 | item | value |
 |---|---|
-| sources (Bronze) | FAO yield (56,717 rows), World Bank rainfall (6,727), temperature (71,311), FAO pesticides (4,349), **World Bank CCKP ERA5 climate** (53,874: temperature, humidity, precipitation, country averages 1950-2022), **NASA POWER weather** (27,504: max/min temperature and wind speed at the capital, 1981-2016) |
+| sources (Bronze) | FAO yield (56,717 rows), World Bank rainfall (6,727), FAO pesticides (4,349), temperature + weather (80,501: 71,311 Kaggle temperature records with **World Bank CCKP ERA5 climate** (temperature, humidity, precipitation, country averages 1950-2022) and **NASA POWER weather** (max/min temperature and wind speed at the capital, 1981-2016)) |
 | reference data (schema `ref`) | country list (210) and name aliases (41), written by the team |
 | Gold grain | country x crop x year, 1990-2013 |
 | Gold rows | **16,339** crop-years, 119 countries, 10 crops; every row has the weather data |
@@ -138,8 +138,8 @@ percentage points lower, and one standard deviation of extra humidity 1.5 points
 
 ## 4. Association rules: shock recipes (notebook 03)
 
-Apriori and FP-growth return the same 6,103 frequent itemsets (minimum support 0.5 %, 41 items including
-the weather condition). There are 298 rules with consequent SHOCK and lift > 1.
+Apriori and FP-growth return the same 6,158 frequent itemsets (minimum support 0.5 %, 42 items including
+the weather condition). There are 294 rules with consequent SHOCK and lift > 1.
 
 * The **strongest rules all contain `last_year=shock`** (lift 4.5-4.9, confidence 46-50 %), with low
   pesticide use, Sub-Saharan Africa, humid climate, roots & tubers, or a hot or hot-and-dry year
@@ -152,12 +152,12 @@ the weather condition). There are 298 rules with consequent SHOCK and lift > 1.
   years in semi-arid climates (2.5); oilseeds to heat above +1 °C (1.7-2.1); roots & tubers to hot & dry
   years with medium inputs (2.3), a recipe the static rainfall could not show.
 * **The recipe differs by region**: Europe & Central Asia, hot & dry years (lift 2.0-2.6); Sub-Saharan
-  Africa, sub-humid with low pesticide use or a hot & dry year (2.1-2.4); the Middle East & North Africa,
+  Africa, hot & dry years with high pesticide use, or sub-humid with a jump in pesticide use (2.1-2.3); the Middle East & North Africa,
   semi-arid (1.9); Latin America, pesticide cuts (2.1); East Asia & Pacific, no recipe (1.06).
 
 ## 5. Answer to the research questions
 
-1. **Can a yield shock be detected in advance from rainfall, temperature and pesticide intensity?**
+1. **Can a yield shock be detected early, in the season it happens, from rainfall, temperature and pesticide intensity?**
    Not from the three original national annual features alone: test ROC-AUC 0.52-0.57. The new weather
    data (ERA5 precipitation and humidity, NASA temperature extremes and wind) makes the season's weather
    measurable and raises that to 0.57-0.63. With crop, region, aridity and last year's yield outcome,

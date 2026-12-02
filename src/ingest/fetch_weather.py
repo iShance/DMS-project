@@ -1,12 +1,12 @@
-"""Download the two weather sources into data/raw/ (run once; the files are committed).
+"""Download the two weather sources into data/source/ (run once; the files are committed).
 
-    data/raw/climate_era5.csv        World Bank Climate Change Knowledge Portal (CCKP):
+    data/source/climate_era5.csv     World Bank Climate Change Knowledge Portal (CCKP):
                                      ERA5 reanalysis, annual country averages (area-weighted
                                      over the country), 1950-2022:
                                        tas  mean air temperature (deg C)
                                        hurs relative humidity (%)
                                        pr   precipitation (mm per year)
-    data/raw/weather_nasa_power.csv  NASA POWER (MERRA-2 reanalysis), annual values at the
+    data/source/weather_nasa_power.csv  NASA POWER (MERRA-2 reanalysis), annual values at the
                                      capital city of each country in the project's country
                                      reference, 1981-2016:
                                        T2M_MAX   highest air temperature of the year (deg C)
@@ -16,10 +16,12 @@
                                      Capital coordinates come from the World Bank country API.
 
 Both files are long tables keyed by ISO3 code, written exactly as the APIs return the
-values (UTF-8, LF line ends). Typing, reshaping and cleaning happen in Silver.
+values (UTF-8, LF line ends). src.ingest.build_temp_weather then merges them with the
+temperature file into data/raw/temp.csv; typing and cleaning happen in Silver.
 
 Run from the project root (needs internet):
     python -m src.ingest.fetch_weather
+    python -m src.ingest.build_temp_weather
 """
 
 from __future__ import annotations
@@ -45,8 +47,8 @@ POWER_URL = ("https://power.larc.nasa.gov/api/temporal/monthly/point?parameters=
 POWER_PARAMETERS = ["T2M_MAX", "T2M_MIN", "WS2M", "WS2M_MAX"]
 POWER_START, POWER_END = 1981, 2016  # MERRA-2 starts in 1981
 
-CLIMATE_FILE = cfg.SOURCE_DIR / "climate_era5.csv"
-WEATHER_FILE = cfg.SOURCE_DIR / "weather_nasa_power.csv"
+CLIMATE_FILE = cfg.DOWNLOAD_DIR / "climate_era5.csv"
+WEATHER_FILE = cfg.DOWNLOAD_DIR / "weather_nasa_power.csv"
 
 
 def _get_json(url: str, retries: int = 4, timeout: int = 120):

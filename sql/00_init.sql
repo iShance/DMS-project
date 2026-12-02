@@ -6,7 +6,7 @@ Creates the AgriPulse database and its seven schemas:
     ref       - reference (master) data written for the project: the conformed
                 country list and the country-name aliases (sql/00_reference.sql).
                 They are not data sources, so they are kept out of Bronze.
-    bronze    - the six source files, loaded as-is (all columns NVARCHAR) + provenance
+    bronze    - the four source files, loaded as-is (all columns NVARCHAR) + provenance
     silver    - cleaned, typed, standardized, de-duplicated data + reject log
     gold      - star schema and feature views used for OLAP and data mining
     semantic  - metric catalog and metric views (sql/04_semantic.sql)

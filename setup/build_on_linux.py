@@ -137,8 +137,7 @@ def main() -> int:
         cur.execute("EXEC gold.load_gold")
         cur.execute("""
             SELECT (SELECT COUNT(*) FROM bronze.fao_yield) + (SELECT COUNT(*) FROM bronze.wb_rainfall)
-                 + (SELECT COUNT(*) FROM bronze.wb_temperature) + (SELECT COUNT(*) FROM bronze.fao_pesticides)
-                 + (SELECT COUNT(*) FROM bronze.wb_climate) + (SELECT COUNT(*) FROM bronze.nasa_power),
+                 + (SELECT COUNT(*) FROM bronze.wb_temperature) + (SELECT COUNT(*) FROM bronze.fao_pesticides),
                    (SELECT COUNT(*) FROM silver.reject_log),
                    (SELECT COUNT(*) FROM gold.fact_crop_year),
                    (SELECT SUM(CAST(is_shock AS INT)) FROM gold.fact_crop_year)""")

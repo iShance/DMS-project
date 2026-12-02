@@ -20,15 +20,11 @@ UNION ALL SELECT 'bronze.fao_yield', COUNT(*) FROM bronze.fao_yield
 UNION ALL SELECT 'bronze.wb_rainfall', COUNT(*) FROM bronze.wb_rainfall
 UNION ALL SELECT 'bronze.wb_temperature', COUNT(*) FROM bronze.wb_temperature
 UNION ALL SELECT 'bronze.fao_pesticides', COUNT(*) FROM bronze.fao_pesticides
-UNION ALL SELECT 'bronze.wb_climate', COUNT(*) FROM bronze.wb_climate
-UNION ALL SELECT 'bronze.nasa_power', COUNT(*) FROM bronze.nasa_power
 UNION ALL SELECT 'silver.country', COUNT(*) FROM silver.country
 UNION ALL SELECT 'silver.fao_yield', COUNT(*) FROM silver.fao_yield
 UNION ALL SELECT 'silver.wb_rainfall', COUNT(*) FROM silver.wb_rainfall
 UNION ALL SELECT 'silver.wb_temperature', COUNT(*) FROM silver.wb_temperature
 UNION ALL SELECT 'silver.fao_pesticides', COUNT(*) FROM silver.fao_pesticides
-UNION ALL SELECT 'silver.wb_climate', COUNT(*) FROM silver.wb_climate
-UNION ALL SELECT 'silver.nasa_power', COUNT(*) FROM silver.nasa_power
 UNION ALL SELECT 'silver.reject_log', COUNT(*) FROM silver.reject_log
 UNION ALL SELECT 'gold.dim_country', COUNT(*) FROM gold.dim_country
 UNION ALL SELECT 'gold.dim_crop', COUNT(*) FROM gold.dim_crop
@@ -67,7 +63,8 @@ SELECT
     COUNT(*)                                                                   AS yield_rows,
     CASE WHEN NOT EXISTS (SELECT 1 FROM silver.wb_rainfall r WHERE r.country_name = y.country_name)
          THEN 'x' ELSE '' END                                                  AS no_rainfall,
-    CASE WHEN NOT EXISTS (SELECT 1 FROM silver.wb_temperature t WHERE t.country_name = y.country_name)
+    CASE WHEN NOT EXISTS (SELECT 1 FROM silver.wb_temperature t WHERE t.country_name = y.country_name
+                          AND t.avg_temp_c IS NOT NULL)
          THEN 'x' ELSE '' END                                                  AS no_temperature,
     CASE WHEN NOT EXISTS (SELECT 1 FROM silver.fao_pesticides p WHERE p.country_name = y.country_name)
          THEN 'x' ELSE '' END                                                  AS no_pesticides
@@ -89,7 +86,7 @@ SELECT
     (SELECT AVG(CAST(n AS FLOAT)) FROM (SELECT COUNT(DISTINCT rainfall_mm) AS n FROM silver.wb_rainfall
         WHERE is_imputed = 0 AND country_name IN (SELECT country_name FROM gold.dim_country)
         GROUP BY country_name) r)                                        AS kaggle_rainfall_distinct_avg,
-    (SELECT AVG(CAST(n AS FLOAT)) FROM (SELECT COUNT(DISTINCT precip_mm) AS n FROM silver.wb_climate
+    (SELECT AVG(CAST(n AS FLOAT)) FROM (SELECT COUNT(DISTINCT precip_mm) AS n FROM silver.wb_temperature
         WHERE country_name IN (SELECT country_name FROM gold.dim_country)
         GROUP BY country_name) c)                                        AS era5_precip_distinct_avg;
 

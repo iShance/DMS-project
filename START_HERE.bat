@@ -7,7 +7,7 @@ rem    1. finds SQL Server (offers to install SQL Server Express if missing)
 rem    2. finds SSMS (offers to install it if missing)
 rem    3. copies the data files to C:\AgriPulse\data
 rem    4. builds and loads the warehouse: ref, Bronze, Silver, Gold
-rem    5. runs the 19 data-quality checks
+rem    5. runs the 20 data-quality checks
 rem    6. checks Python (optional, for the notebooks)
 rem    7. with Python: validates the metrics and writes the model predictions
 rem    8. opens SSMS with the scripts, the three reports and the project folder

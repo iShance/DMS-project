@@ -45,7 +45,7 @@ The Gold layer exists in SQL Server (`gold.*`) and as CSV files in `data/exports
 | wind_speed_ms | FLOAT | mean wind speed at 2 m at the capital city (NASA POWER, m/s) |
 | wind_speed_max_ms | FLOAT | highest wind speed of the year at 2 m at the capital city (NASA POWER, m/s) |
 
-The two weather sources are attached with LEFT JOIN, so they never remove a crop-year; the quality check
+The weather features come from `silver.wb_temperature` and are attached with LEFT JOIN, so they never remove a crop-year; the quality check
 `fact_weather_complete` proves that every row has them.
 
 ## gold.dim_country
@@ -126,7 +126,7 @@ these columns; the production model uses E (all of them).
 | `semantic.v_shock_rate_by_crop_region` | region x crop | region, crop_group, crop_name, crop_years, shocks, shock_rate_pct, avg_yield_dev_pct |
 | `semantic.v_shock_rate_by_climate` | climate band x pesticide use | climate_band, temp_band, rain_band, pesticide_use (low/medium/high tercile), countries, crop_years, shocks, shock_rate_pct, avg_temp_anomaly_c, avg_pesticide_intensity |
 | `semantic.v_shock_rate_by_weather` | weather condition x crop group | weather_condition, temp_state, moisture_state, crop_group, crop_years, shocks, shock_rate_pct, avg_precip_anomaly_pct, avg_temp_anomaly_c, avg_humidity_anomaly_pp |
-| `semantic.v_shock_rate_by_year` | year | year, decade, crop_years, shocks, shock_rate_pct, avg_temp_anomaly_c, hot_year_share_pct |
+| `semantic.v_shock_rate_by_year` | year | year, decade, crop_years, shocks, shock_rate_pct, avg_temp_anomaly_c, anomaly_above_1c_pct |
 | `semantic.v_shock_detection` | run x model | model, role, threshold, scored_crop_years, actual_shocks, predicted_shocks, true_alarms, false_alarms, detection_rate_pct, precision_pct, false_alarm_rate_pct, test_roc_auc, test_pr_auc, is_latest_run |
 
 `semantic.metric_catalog` holds the definitions from `semantic/metrics.yml` and the result of the last

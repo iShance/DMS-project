@@ -27,8 +27,9 @@ metrics:
         AND EXISTS (SELECT 1 FROM silver.country c WHERE c.country_name = y.country_name)
         AND EXISTS (SELECT 1 FROM silver.wb_rainfall r WHERE r.country_name = y.country_name AND r.year = y.year)
         AND EXISTS (SELECT 1 FROM silver.wb_rainfall r WHERE r.country_name = y.country_name AND r.is_imputed = 0)
-        AND EXISTS (SELECT 1 FROM silver.wb_temperature t WHERE t.country_name = y.country_name AND t.year = y.year)
-        AND (SELECT COUNT(*) FROM silver.wb_temperature t
+        AND EXISTS (SELECT 1 FROM silver.wb_temperature t WHERE t.country_name = y.country_name AND t.year = y.year
+                    AND t.avg_temp_c IS NOT NULL)
+        AND (SELECT COUNT(t.avg_temp_c) FROM silver.wb_temperature t
              WHERE t.country_name = y.country_name AND t.year BETWEEN 1961 AND 1990) >= 20
         AND EXISTS (SELECT 1 FROM silver.fao_pesticides p WHERE p.country_name = y.country_name AND p.year = y.year)
         AND (SELECT COUNT(*) FROM silver.fao_yield b
@@ -160,9 +161,9 @@ metrics:
     validation_query: |
       SELECT AVG((w.precip_mm / n.normal_mm - 1) * 100)
       FROM gold.vw_ml_dataset v
-      JOIN silver.wb_climate w ON w.country_name = v.country_name AND w.year = v.year
+      JOIN silver.wb_temperature w ON w.country_name = v.country_name AND w.year = v.year
       JOIN (SELECT country_name, AVG(precip_mm) AS normal_mm
-            FROM silver.wb_climate
+            FROM silver.wb_temperature
             WHERE year BETWEEN 1961 AND 1990
             GROUP BY country_name) n ON n.country_name = v.country_name
 
@@ -181,9 +182,9 @@ metrics:
     validation_query: |
       SELECT 100.0 * AVG(CAST(v.is_shock AS FLOAT))
       FROM gold.vw_ml_dataset v
-      JOIN silver.wb_climate w ON w.country_name = v.country_name AND w.year = v.year
+      JOIN silver.wb_temperature w ON w.country_name = v.country_name AND w.year = v.year
       CROSS APPLY (SELECT AVG(p.precip_mm) AS mean_mm, STDEV(p.precip_mm) AS sd_mm
-                   FROM silver.wb_climate p
+                   FROM silver.wb_temperature p
                    WHERE p.country_name = v.country_name
                      AND p.year BETWEEN v.year - 30 AND v.year - 1) h
       WHERE (w.precip_mm - h.mean_mm) / h.sd_mm <= -1
