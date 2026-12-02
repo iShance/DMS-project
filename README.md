@@ -151,6 +151,7 @@ notebooks/
   01_warehouse_eda_olap.ipynb         layers, data quality, EDA, OLAP
   02_shock_classification.ipynb       DT / NB / k-NN / Bagging / AdaBoost on feature sets A-E, rules, regression
   03_shock_recipes_association.ipynb  Apriori / FP-growth shock recipes
+  04_deep_learning_and_paper_tables.ipynb  neural network vs Bagging; the paper's results tables
 models/          (saved models; empty, the scoring step retrains in about 30 s)
 tests/           pytest: pipeline, mining, metrics.yml, and the SQL warehouse (when connected)
 reports/
@@ -183,7 +184,7 @@ Run every command from the project root (the folder with this README).
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-jupyter lab                       # open notebooks/ and run 01, 02, 03 in order
+jupyter lab                       # open notebooks/ and run 01, 02, 03, 04 in order
 pytest                            # SQL tests are skipped without a database
 ```
 

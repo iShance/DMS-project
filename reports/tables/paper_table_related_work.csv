@@ -1,0 +1,10 @@
+bronze_dataset,paper,data,period,split,task,best_model,reported_metric
+yield,alsarfi2026,"FAO yield, 212 countries/regions, 10 crops, 56,717 records",1961-2016,random 80/20,yield level regression,Random Forest,"R2 0.959; RMSE 13,830 hg/ha"
+yield,gill2026,"FAOSTAT-derived panel, 101 countries, 10 crops",1990-2013,"temporal: train 1990-2008, test 2009-2013",yield level regression,XGBoost,R2 0.982 (climate-only features: R2 0.119)
+rainfall,nagesh2024,"FAO + World Bank: yield, rainfall, pesticides, temperature",,,yield classification,AdaBoost decision tree,accuracy and recall 99 %
+rainfall,yan2025,"multi-country, multi-crop data: rainfall, temperature, pesticides",,,yield regression,"Random Forest, Bagging",not given in the abstract
+temperature + weather,benharraf2026,"ERA5 reanalysis + FAO yields, 5 North African countries",1981-2014 baseline,,yield regression and projection,"MLR, RF, XGBoost",not given in the abstract
+temperature + weather,saberali2025,"NASA POWER and ERA5 vs station data, Iran",2013-2023,,crop-model simulation,CSM-CERES-Wheat,yield NRMSE 23.2-27.2 %
+pesticides,lykhovyd2026,"Kaggle crop yield dataset (yield, rainfall, temperature, pesticides), 28,242 records",,,yield regression,Extra Trees,"R2 0.991; RMSE 8,283 hg/ha"
+pesticides,olguin2024,"FAO pesticide-use statistics, 17 Latin American countries",1990-2021,,"descriptive (PCA, correlation)",-,correlations with harvested area
+all four,this work,"Gold: 16,339 crop-years, 119 countries, 10 crops",1990-2013,"temporal: train 1990-2007, test 2008-2013",shock classification (10.2 % positives),Bagging,ROC-AUC 0.784; PR-AUC 0.337; F1 0.383

@@ -1,0 +1,491 @@
+TY  - JOUR
+AU  - Anderson, Weston
+AU  - Shukla, Shraddhanand
+AU  - Verdin, Jim
+AU  - Hoell, Andrew
+AU  - Justice, Christina
+AU  - Barker, Brian
+AU  - Slinski, Kimberly
+AU  - Lenssen, Nathan
+AU  - Lou, Jiale
+AU  - Cook, Benjamin I.
+AU  - McNally, Amy
+TI  - Preseason maize and wheat yield forecasts for early warning of crop failure
+PY  - 2024
+JO  - Nature Communications
+VL  - 15
+IS  - 1
+SP  - 7262
+DO  - 10.1038/s41467-024-51555-8
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Sweet, Lily-belle
+AU  - Müller, Christoph
+AU  - Jägermeyr, Jonas
+AU  - Zscheischler, Jakob
+TI  - A data-driven method for identifying climate drivers of agricultural yield failure from daily weather data
+PY  - 2026
+JO  - Geoscientific Model Development
+VL  - 19
+IS  - 14
+SP  - 6687
+EP  - 6735
+DO  - 10.5194/gmd-19-6687-2026
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Heino, Matias
+AU  - Kinnunen, Pekka
+AU  - Anderson, Weston
+AU  - Ray, Deepak K.
+AU  - Puma, Michael J.
+AU  - Varis, Olli
+AU  - Siebert, Stefan
+AU  - Kummu, Matti
+TI  - Increased probability of hot and dry weather extremes during the growing season threatens global crop yields
+PY  - 2023
+JO  - Scientific Reports
+VL  - 13
+IS  - 1
+SP  - 3583
+DO  - 10.1038/s41598-023-29378-2
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Jehn, Florian Ulrich
+AU  - Mulhall, James
+AU  - Blouin, Simon
+AU  - Gajewski, Łukasz G.
+AU  - Wunderling, Nico
+TI  - The largest crop production shocks: magnitude, causes and frequency
+PY  - 2026
+JO  - Earth System Dynamics
+VL  - 17
+IS  - 1
+SP  - 151
+EP  - 166
+DO  - 10.5194/esd-17-151-2026
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Kraklow, Vachel A.
+AU  - Paff, Kirsten
+AU  - Comeau, Darin
+AU  - Solander, Kurt
+AU  - Pitts, Travis R.
+AU  - Price, Stephen F.
+AU  - Xu, Chonggang
+TI  - Impact of drought on global food security by 2050
+PY  - 2025
+JO  - Nature Communications
+VL  - 17
+IS  - 1
+SP  - 1099
+DO  - 10.1038/s41467-025-67862-7
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Tran, Bao-Linh
+AU  - Tseng, Wei-Chun
+AU  - Chen, Chi-Chung
+TI  - Climate change impacts on crop yields across temperature rise thresholds and climate zones
+PY  - 2025
+JO  - Scientific Reports
+VL  - 15
+IS  - 1
+SP  - 23424
+DO  - 10.1038/s41598-025-07405-8
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Alsarfi, Abdulhafedh
+AU  - Sable, Archana
+AU  - Al-Hejri, Aymen
+TI  - Machine Learning-Based Crop Yield Prediction Using FAO Global Agricultural Data: A Comparative Study of Linear Regression, Random Forest, and XGBoost
+PY  - 2026
+JO  - International Journal For Multidisciplinary Research
+VL  - 8
+IS  - 4
+SP  - 86667
+DO  - 10.36948/ijfmr.2026.v08i04.86667
+KW  - AgriPulse paper; rw-yield
+ER  - 
+
+TY  - JOUR
+AU  - Gill, Rajiv Kumar
+AU  - Manon, Aldrin
+AU  - Chopra, Navdeep Kumar
+AU  - Gill, Sanjeev
+TI  - Country-Level Crop Yield Sensitivity to Climate Variability: An Interpretable Machine Learning Framework for Screening and Policy Prioritization
+PY  - 2026
+JO  - World
+VL  - 7
+IS  - 7
+SP  - 111
+DO  - 10.3390/world7070111
+KW  - AgriPulse paper; rw-yield
+ER  - 
+
+TY  - JOUR
+AU  - Nagesh, O. Sri
+AU  - Budaraju, Raja Rao
+AU  - Kulkarni, Shriram S.
+AU  - Vinay, M.
+AU  - Ajibade, Samuel-Soma M.
+AU  - Chopra, Meenu
+AU  - Jawarneh, Malik
+AU  - Kaliyaperumal, Karthikeyan
+TI  - Boosting enabled efficient machine learning technique for accurate prediction of crop yield towards precision agriculture
+PY  - 2024
+JO  - Discover Sustainability
+VL  - 5
+IS  - 1
+SP  - 78
+DO  - 10.1007/s43621-024-00254-x
+KW  - AgriPulse paper; rw-rain
+ER  - 
+
+TY  - JOUR
+AU  - Yan, Yueru
+AU  - Wang, Yue
+AU  - Li, Jialin
+AU  - Zhang, Jingwei
+AU  - Mo, Xingye
+TI  - Crop Yield Time-Series Data Prediction Based on Multiple Hybrid Machine Learning Models
+PY  - 2025
+JO  - Applied and Computational Engineering
+VL  - 133
+IS  - 1
+SP  - 215
+EP  - 221
+DO  - 10.54254/2755-2721/2025.20800
+KW  - AgriPulse paper; rw-rain
+ER  - 
+
+TY  - JOUR
+AU  - Ben Harraf, Raja
+AU  - Mhada, Manal
+AU  - Moçayd, Nabil El
+TI  - Climate change and crop production in North Africa: Insights from machine learning models
+PY  - 2026
+JO  - Journal of Environmental Management
+VL  - 398
+SP  - 128451
+DO  - 10.1016/j.jenvman.2025.128451
+KW  - AgriPulse paper; rw-temp
+ER  - 
+
+TY  - JOUR
+AU  - Saberali, Seyed Farhad
+AU  - Hosseinzadeh, Mehdi
+AU  - Momenzadeh, Seyed Fakhroddin
+TI  - Evaluating POWER and ERA5 reanalysis data for wheat growth modeling across distinct climatic conditions
+PY  - 2025
+JO  - Arid Land Research and Management
+VL  - 40
+IS  - 1
+SP  - 1
+EP  - 22
+DO  - 10.1080/15324982.2025.2545470
+KW  - AgriPulse paper; rw-temp
+ER  - 
+
+TY  - JOUR
+AU  - Lykhovyd, Pavlo
+AU  - Hranovska, Liudmyla
+AU  - Averchev, Oleksandr
+AU  - Zhuikov, Oleksandr
+AU  - Karashchuk, Gennadiy
+AU  - Maksymov, Dmytro
+TI  - Comparing Machine Learning Algorithms for Large-scale Crop Yield Prediction Using Agroecological Parameters and Pesticide Usage
+PY  - 2026
+JO  - Proceedings of the Bulgarian Academy of Sciences
+VL  - 79
+IS  - 1
+DO  - 10.7546/crabs.2026.01.17
+KW  - AgriPulse paper; rw-pest
+ER  - 
+
+TY  - JOUR
+AU  - Khidirova, Emiliya
+AU  - Karakuş, Oktay
+TI  - UniCrop: A Universal, Multi-Source Data Engineering Pipeline for Scalable Crop Yield Prediction
+PY  - 2026
+JO  - Applied Sciences
+VL  - 16
+IS  - 10
+SP  - 4724
+DO  - 10.3390/app16104724
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Sasse, L.
+AU  - Nicolaisen-Sobesky, E.
+AU  - Dukart, J.
+AU  - Eickhoff, S. B.
+AU  - Götz, M.
+AU  - Hamdan, S.
+AU  - Komeyer, V.
+AU  - Kulkarni, A.
+AU  - Lahnakoski, J. M.
+AU  - Love, B. C.
+AU  - Raimondo, F.
+AU  - Patil, Kaustubh R.
+TI  - Overview of leakage scenarios in supervised machine learning
+PY  - 2025
+JO  - Journal of Big Data
+VL  - 12
+IS  - 1
+SP  - 135
+DO  - 10.1186/s40537-025-01193-8
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Mishra, Lalit Narayan
+AU  - Rangari, Amit
+AU  - Nagrare, Sandesh
+AU  - Nayak, Saroj Kumar
+TI  - A taxonomy for detecting and preventing temporal data leakage in machine learning-based build prediction: A dual-platform empirical validation
+PY  - 2026
+JO  - PLOS One
+VL  - 21
+IS  - 5
+SP  - e0340167
+DO  - 10.1371/journal.pone.0340167
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Martin, Blake
+AU  - Bennett, Tellen D.
+AU  - DeWitt, Peter E.
+AU  - Russell, Seth
+AU  - Sanchez-Pinto, L. Nelson
+TI  - Use of the Area Under the Precision-Recall Curve to Evaluate Prediction Models of Rare Critical Illness Events
+PY  - 2025
+JO  - Pediatric Critical Care Medicine
+VL  - 26
+IS  - 6
+SP  - e855
+EP  - e859
+DO  - 10.1097/pcc.0000000000003752
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - CONF
+AU  - Erickson, Nick
+AU  - Purucker, Lennart
+AU  - Tschalzev, Andrej
+AU  - Holzmüller, David
+AU  - Desai, Prateek
+AU  - Salinas, David
+AU  - Hutter, Frank
+TI  - TabArena: A Living Benchmark for Machine Learning on Tabular Data
+PY  - 2025
+T2  - Advances in Neural Information Processing Systems 38
+SP  - 17285
+EP  - 17350
+DO  - 10.52202/085713-0519
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Somvanshi, Shriyank
+AU  - Das, Subasish
+AU  - Javed, Syed
+AU  - Antariksa, Gian
+AU  - Hossain, Ahmed
+TI  - A Survey on Tabular Data: From Tree-based Methods to Tabular Deep Learning
+PY  - 2026
+JO  - ACM Computing Surveys
+VL  - 58
+IS  - 16
+SP  - 1
+EP  - 45
+DO  - 10.1145/3807777
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Aloisi, Valeria
+AU  - Noce, Sergio
+AU  - Epicoco, Italo
+AU  - Cipriano, Cristina
+AU  - Cafaro, Massimo
+AU  - Brundu, Giuseppe
+AU  - Arcidiaco, Lorenzo
+AU  - Spano, Donatella
+AU  - Aloisio, Giovanni
+AU  - Mereu, Simone
+TI  - Application of association rule mining to assess forest species distribution in Italy considering abiotic and biotic factors
+PY  - 2025
+JO  - Ecological Informatics
+VL  - 92
+SP  - 103514
+DO  - 10.1016/j.ecoinf.2025.103514
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Hassan, Waqar ul
+AU  - Nayak, Munir Ahmad
+AU  - Saharwardi, Md Saquib
+AU  - Gandham, Harikishan
+AU  - Dasari, Hari Prasad
+AU  - Ammann, Caspar
+AU  - Yates, David
+AU  - Hoteit, Ibrahim
+AU  - Abualnaja, Yasser
+TI  - The growing threat of spatially synchronized dry-hot events to global ecosystem productivity
+PY  - 2026
+JO  - Communications Earth & Environment
+VL  - 7
+IS  - 1
+SP  - 178
+DO  - 10.1038/s43247-026-03203-w
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Han, Shuyang
+AU  - Zhang, Zhao
+AU  - Han, Jichong
+AU  - Wu, Xinyu
+AU  - Li, Shaokun
+AU  - Cheng, Fei
+AU  - Zhuang, Huimin
+AU  - Xu, Jialu
+AU  - Tao, Fulu
+TI  - Drought impacts on global crop production decline despite its frequency and severity intensifying
+PY  - 2026
+JO  - Environmental Research Letters
+VL  - 21
+IS  - 3
+SP  - 034029
+DO  - 10.1088/1748-9326/ae4114
+KW  - AgriPulse paper; intro
+ER  - 
+
+TY  - JOUR
+AU  - Olguín-Hernández, Licet
+AU  - Carrillo-Rodríguez, José Cruz
+AU  - Mayek-Pérez, Netzahualcóyotl
+AU  - Aquino-Bolaños, Teodulfo
+AU  - Vera-Guzmán, Araceli Minerva
+AU  - Chávez-Servia, José Luis
+TI  - Patterns and Relationships of Pesticide Use in Agricultural Crops of Latin America: Review and Analysis of Statistical Data
+PY  - 2024
+JO  - Agronomy
+VL  - 14
+IS  - 12
+SP  - 2889
+DO  - 10.3390/agronomy14122889
+KW  - AgriPulse paper; rw-pest
+ER  - 
+
+TY  - JOUR
+AU  - Pasupuleti, Sreedhar
+TI  - The Medallion Architecture in Data Engineering: A Layered Approach to Data Quality and Governance
+PY  - 2025
+JO  - Journal of Information Systems Engineering and Management
+VL  - 10
+IS  - 62s
+SP  - 131
+EP  - 137
+DO  - 10.52783/jisem.v10i62s.13557
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - CONF
+AU  - Pamula, Vamshi Krishna
+TI  - The Medallion Architecture in Practice: A Framework for Building Scalable and Governed Data Lakehouses on Microsoft Fabric
+PY  - 2026
+T2  - 2026 IEEE 5th International Conference on AI in Cybersecurity (ICAIC)
+SP  - 1
+EP  - 5
+DO  - 10.1109/icaic67076.2026.11395677
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - JOUR
+AU  - Sujon, Khaled Mahmud
+AU  - Hassan, Rohayanti
+AU  - Choi, Kwonhue
+AU  - Samad, Md Abdus
+TI  - Accuracy, precision, recall, f1-score, or MCC? empirical evidence from advanced statistics, ML, and XAI for evaluating business predictive models
+PY  - 2025
+JO  - Journal of Big Data
+VL  - 12
+IS  - 1
+SP  - 268
+DO  - 10.1186/s40537-025-01313-4
+KW  - AgriPulse paper; method
+ER  - 
+
+TY  - DATA
+AU  - Food and Agriculture Organization of the United Nations
+TI  - FAOSTAT: Crops and livestock products; Pesticides use
+PY  - 2026
+JO  - FAOSTAT statistical database
+UR  - https://www.fao.org/faostat/
+N1  - Accessed Nov. 2026 through the Kaggle compilation
+KW  - AgriPulse paper; data
+ER  - 
+
+TY  - DATA
+AU  - Patel, R.
+TI  - Crop Yield Prediction Dataset
+PY  - 2026
+JO  - Kaggle
+UR  - https://www.kaggle.com/datasets/patelris/crop-yield-prediction-dataset
+N1  - Accessed Nov. 2026
+KW  - AgriPulse paper; data
+ER  - 
+
+TY  - DATA
+AU  - World Bank Group
+TI  - Climate Change Knowledge Portal: ERA5 country aggregates (tas, hurs, pr), API v1
+PY  - 2026
+JO  - World Bank
+UR  - https://climateknowledgeportal.worldbank.org/
+N1  - Downloaded 29 Nov. 2026
+KW  - AgriPulse paper; data
+ER  - 
+
+TY  - DATA
+AU  - NASA Langley Research Center
+TI  - POWER Project: Prediction Of Worldwide Energy Resources, monthly point data API
+PY  - 2026
+JO  - NASA
+UR  - https://power.larc.nasa.gov/
+N1  - Downloaded 29 Nov. 2026
+KW  - AgriPulse paper; data
+ER  - 
+
+TY  - COMP
+AU  - scikit-learn developers
+TI  - scikit-learn: Machine Learning in Python, version 1.9.1
+PY  - 2026
+UR  - https://scikit-learn.org/
+N1  - Software
+KW  - AgriPulse paper; software
+ER  - 
+
+TY  - COMP
+AU  - Raschka, S.
+TI  - MLxtend: machine learning extensions, version 0.25.0
+PY  - 2026
+UR  - https://rasbt.github.io/mlxtend/
+N1  - Software
+KW  - AgriPulse paper; software
+ER  - 
+
