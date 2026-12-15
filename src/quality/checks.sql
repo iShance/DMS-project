@@ -156,7 +156,9 @@ WHERE weather_condition_key IS NULL
    OR humidity_pct IS NULL OR humidity_anomaly_pp IS NULL
    OR precip_mm IS NULL OR precip_anomaly_pct IS NULL OR precip_z IS NULL
    OR temp_max_c IS NULL OR temp_min_c IS NULL
-   OR wind_speed_ms IS NULL OR wind_speed_max_ms IS NULL;
+   OR wind_speed_ms IS NULL OR wind_speed_max_ms IS NULL
+   OR humidity_z IS NULL OR temp_max_z IS NULL OR temp_min_z IS NULL OR wind_speed_z IS NULL
+   OR prev_precip_z IS NULL OR prev_humidity_z IS NULL;
 
 -- check: weather_condition_matches_rule
 -- The condition agrees with the two z-scores (threshold 1 standard deviation), and

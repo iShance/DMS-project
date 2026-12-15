@@ -14,7 +14,8 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import AdaBoostClassifier, BaggingClassifier
+from sklearn.ensemble import (AdaBoostClassifier, BaggingClassifier, HistGradientBoostingClassifier,
+                              RandomForestClassifier)
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (accuracy_score, average_precision_score, f1_score,
                              precision_score, recall_score, roc_auc_score)
@@ -39,15 +40,26 @@ WEATHER = ["era5_temp_anomaly_c", "era5_temp_z", "humidity_anomaly_pp", "precip_
            "precip_z", "temp_max_c", "temp_min_c", "wind_speed_ms", "wind_speed_max_ms"]
 WEATHER_CATEGORICAL = ["weather_condition"]
 ALL_CATEGORICAL = CATEGORICAL + WEATHER_CATEGORICAL
+# The year's weather against the country's own past (humidity like temperature and precipitation;
+# NASA extremes and wind as anomalies, not only as levels), and last year's moisture.
+WEATHER_Z = ["humidity_z", "temp_max_z", "temp_min_z", "wind_speed_z", "prev_precip_z", "prev_humidity_z"]
+# How the country-crop series behaved in the 10 years before the crop-year. The label compares
+# the yield with the mean of the previous 5 years, so whether a 15 % drop happens depends on
+# how volatile and shock-prone the series is and on its trend, not only on last year's outcome.
+SERIES_HISTORY = ["prev2_yield_dev_pct", "hist_shock_rate_10y", "hist_dev_sd_10y",
+                  "yield_trend_pct", "trend_gap_pct"]
 
 # A-C reproduce the original study; D and E add the weather sources on top of
 # A (climate only) and C (full), so their gain is the value of the new data.
+# F adds the weather z-scores and the series history to E (E is a subset of F).
 FEATURE_SETS = {
     "A. Climate only": (CLIMATE, []),
     "B. + crop, region, rainfall level": (CLIMATE + CONTEXT, CATEGORICAL),
     "C. + last year's yield (full)": (CLIMATE + CONTEXT + HISTORY, CATEGORICAL),
     "D. Climate + weather data": (CLIMATE + WEATHER, WEATHER_CATEGORICAL),
     "E. Full + weather data": (CLIMATE + CONTEXT + HISTORY + WEATHER, ALL_CATEGORICAL),
+    "F. E + weather z-scores + series history": (
+        CLIMATE + CONTEXT + HISTORY + WEATHER + WEATHER_Z + SERIES_HISTORY, ALL_CATEGORICAL),
 }
 
 
@@ -105,6 +117,21 @@ def make_models(numeric: list[str], categorical: list[str]) -> dict[str, Pipelin
             ("prep", preprocessor(numeric, categorical, scale=False)),
             ("model", AdaBoostClassifier(DecisionTreeClassifier(max_depth=2),
                                          n_estimators=300, learning_rate=0.1, random_state=rs)),
+        ]),
+        # Bagging lets every tree split on every feature, so the strongest one (last year's
+        # deviation) dominates all of them. A random forest offers each split a random subset of
+        # features, which decorrelates the trees and lets the weaker weather signals be used.
+        "Random Forest": Pipeline([
+            ("prep", preprocessor(numeric, categorical, scale=False)),
+            ("model", RandomForestClassifier(n_estimators=400, min_samples_leaf=10, max_features="sqrt",
+                                             class_weight="balanced_subsample", n_jobs=-1,
+                                             random_state=rs)),
+        ]),
+        "Gradient Boosting": Pipeline([
+            ("prep", preprocessor(numeric, categorical, scale=False)),
+            ("model", HistGradientBoostingClassifier(learning_rate=0.05, max_iter=300, max_leaf_nodes=15,
+                                                     min_samples_leaf=50, l2_regularization=1.0,
+                                                     random_state=rs)),
         ]),
     }
 

@@ -49,9 +49,36 @@ WEATHER_GOLD = {
                           ""),
     "temp_state": ("Cool / Normal / Hot: ERA5 temperature z <= -1, between, >= +1 (vs the previous 30 years)", ""),
     "moisture_state": ("Dry / Normal / Wet: precipitation z <= -1, between, >= +1 (vs the previous 30 years)", ""),
+    "humidity_z": ("Relative humidity minus the mean of the previous 30 years, divided by their standard deviation "
+                   "(moving normal, like precip_z)", "not NULL (check fact_weather_complete)"),
+    "temp_max_z": ("Highest temperature of the year minus the mean of the previous 10 years, divided by their "
+                   "standard deviation (NASA POWER, at least 5 years)", "not NULL (check fact_weather_complete)"),
+    "temp_min_z": ("Lowest temperature of the year minus the mean of the previous 10 years, divided by their "
+                   "standard deviation (NASA POWER, at least 5 years)", "not NULL (check fact_weather_complete)"),
+    "wind_speed_z": ("Mean wind speed minus the mean of the previous 10 years, divided by their standard "
+                     "deviation (NASA POWER, at least 5 years)", "not NULL (check fact_weather_complete)"),
+    "prev_precip_z": ("Last year's precip_z (moisture carried over into the season)",
+                      "not NULL (check fact_weather_complete)"),
+    "prev_humidity_z": ("Last year's humidity_z", "not NULL (check fact_weather_complete)"),
 }
 CLIMATE_SOURCE = "silver.wb_temperature (ERA5)"
 POWER_SOURCE = "silver.wb_temperature (NASA POWER)"
+
+# Series-history features of gold.fact_crop_year (gold.load_gold w6/w7): the 10 calendar years
+# before the crop-year, NULL when fewer than 5 of them have a value. Known before the season.
+HISTORY_SOURCE = "silver.fao_yield (densified series, 10 previous years)"
+HISTORY_GOLD = {
+    "prev2_yield_dev_pct": ("Deviation from baseline two years before (LAG 2 of yield_dev_pct, %)",
+                            "previous years only (tests/test_pipeline.py)"),
+    "hist_shock_rate_10y": ("Share of shock years among the 10 previous years (at least 5 labelled)",
+                            "between 0 and 1; previous years only"),
+    "hist_dev_sd_10y": ("Standard deviation of yield_dev_pct over the 10 previous years: how volatile the "
+                        "series is (percentage points)", ">= 0; previous years only"),
+    "yield_trend_pct": ("Slope of the least-squares line of LOG(yield) on the year over the 10 previous years, "
+                        "as % per year", "previous years only"),
+    "trend_gap_pct": ("That trend line extrapolated to this year, against baseline_yield_hg_ha (%): where the "
+                      "trend expects the yield relative to the label's reference", "previous years only"),
+}
 
 RAW_TEMP = "data/raw/temp.csv"
 
@@ -221,6 +248,10 @@ def build(engine) -> tuple[pd.DataFrame, list[str]]:
             if table != "gold.fact_crop_year":
                 src, q = ("gold.fact_crop_year + dims", "")
             entry.update(definition=d, source=src, quality_rule=q)
+        elif r.TABLE_SCHEMA == "gold" and column in HISTORY_GOLD:
+            d, q = HISTORY_GOLD[column]
+            src = HISTORY_SOURCE if table == "gold.fact_crop_year" else "gold.fact_crop_year"
+            entry.update(definition=d, source=src, quality_rule=q if table == "gold.fact_crop_year" else "")
         elif column in ("source_file", "ingested_at") and (r.TABLE_SCHEMA, column) in by_column:
             k = by_column[(r.TABLE_SCHEMA if r.TABLE_SCHEMA != "ref" else "bronze", column)]
             entry.update(definition=k.definition, source=k.source, quality_rule=k.quality_rule)

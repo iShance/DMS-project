@@ -149,6 +149,11 @@ gold,gold.fact_crop_year,yield_dev_pct,FLOAT,"Yield / baseline - 1, in %",silver
 gold,gold.fact_crop_year,is_shock,TINYINT,"LABEL: 1 if yield_dev_pct <= -15, else 0",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,1 iff yield_dev_pct <= -15 (check label_matches_threshold)
 gold,gold.fact_crop_year,prev_yield_dev_pct,FLOAT,Last year's yield_dev_pct (known before the harvest),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,
 gold,gold.fact_crop_year,prev_is_shock,TINYINT,Last year's label (known before the harvest; NULL if no label last year),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,
+gold,gold.fact_crop_year,prev2_yield_dev_pct,FLOAT,"Deviation from baseline two years before (LAG 2 of yield_dev_pct, %)","silver.fao_yield (densified series, 10 previous years)",no,yes,previous years only (tests/test_pipeline.py)
+gold,gold.fact_crop_year,hist_shock_rate_10y,FLOAT,Share of shock years among the 10 previous years (at least 5 labelled),"silver.fao_yield (densified series, 10 previous years)",no,yes,between 0 and 1; previous years only
+gold,gold.fact_crop_year,hist_dev_sd_10y,FLOAT,Standard deviation of yield_dev_pct over the 10 previous years: how volatile the series is (percentage points),"silver.fao_yield (densified series, 10 previous years)",no,yes,>= 0; previous years only
+gold,gold.fact_crop_year,yield_trend_pct,FLOAT,"Slope of the least-squares line of LOG(yield) on the year over the 10 previous years, as % per year","silver.fao_yield (densified series, 10 previous years)",no,yes,previous years only
+gold,gold.fact_crop_year,trend_gap_pct,FLOAT,"That trend line extrapolated to this year, against baseline_yield_hg_ha (%): where the trend expects the yield relative to the label's reference","silver.fao_yield (densified series, 10 previous years)",no,yes,previous years only
 gold,gold.fact_crop_year,rainfall_mm,FLOAT,Annual rainfall of the country-year (mm),silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,
 gold,gold.fact_crop_year,rain_dev_pct,FLOAT,"Rainfall / country long-term mean - 1, in %",silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,yes,
 gold,gold.fact_crop_year,rain_is_imputed,TINYINT,1 = rainfall imputed with the country mean,silver.fao_yield + wb_rainfall + wb_temperature + fao_pesticides,no,no,
@@ -169,6 +174,12 @@ gold,gold.fact_crop_year,temp_max_c,FLOAT,"Highest temperature of the year at th
 gold,gold.fact_crop_year,temp_min_c,FLOAT,"Lowest temperature of the year at the capital city (NASA POWER T2M_MIN, deg C)",silver.wb_temperature (NASA POWER),no,yes,not NULL (check fact_weather_complete)
 gold,gold.fact_crop_year,wind_speed_ms,FLOAT,"Mean wind speed at 2 m at the capital city (NASA POWER WS2M, m/s)",silver.wb_temperature (NASA POWER),no,yes,not NULL (check fact_weather_complete)
 gold,gold.fact_crop_year,wind_speed_max_ms,FLOAT,"Highest wind speed of the year at 2 m at the capital city (NASA POWER WS2M_MAX, m/s)",silver.wb_temperature (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,humidity_z,FLOAT,"Relative humidity minus the mean of the previous 30 years, divided by their standard deviation (moving normal, like precip_z)",silver.wb_temperature (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,temp_max_z,FLOAT,"Highest temperature of the year minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",silver.wb_temperature (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,temp_min_z,FLOAT,"Lowest temperature of the year minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",silver.wb_temperature (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,wind_speed_z,FLOAT,"Mean wind speed minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",silver.wb_temperature (NASA POWER),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,prev_precip_z,FLOAT,Last year's precip_z (moisture carried over into the season),silver.wb_temperature (ERA5),no,yes,not NULL (check fact_weather_complete)
+gold,gold.fact_crop_year,prev_humidity_z,FLOAT,Last year's humidity_z,silver.wb_temperature (ERA5),no,yes,not NULL (check fact_weather_complete)
 gold,gold.features_shock,country_key,INT,Surrogate key of the country (gold.dim_country),gold.fact_crop_year + dims,no,no,
 gold,gold.features_shock,crop_key,INT,Surrogate key of the crop (gold.dim_crop),gold.fact_crop_year + dims,no,no,
 gold,gold.features_shock,year_key,INT,"Year key (= calendar year, gold.dim_year)",gold.fact_crop_year + dims,no,no,
@@ -192,6 +203,17 @@ gold,gold.features_shock,temp_min_c,FLOAT,"Lowest temperature of the year at the
 gold,gold.features_shock,wind_speed_ms,FLOAT,"Mean wind speed at 2 m at the capital city (NASA POWER WS2M, m/s)",gold.fact_crop_year + dims,no,yes,
 gold,gold.features_shock,wind_speed_max_ms,FLOAT,"Highest wind speed of the year at 2 m at the capital city (NASA POWER WS2M_MAX, m/s)",gold.fact_crop_year + dims,no,yes,
 gold,gold.features_shock,weather_condition,NVARCHAR(20),"Weather condition of the year: temperature state x moisture state, e.g. 'Hot & dry'",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,humidity_z,FLOAT,"Relative humidity minus the mean of the previous 30 years, divided by their standard deviation (moving normal, like precip_z)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,temp_max_z,FLOAT,"Highest temperature of the year minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,temp_min_z,FLOAT,"Lowest temperature of the year minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,wind_speed_z,FLOAT,"Mean wind speed minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,prev_precip_z,FLOAT,Last year's precip_z (moisture carried over into the season),gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,prev_humidity_z,FLOAT,Last year's humidity_z,gold.fact_crop_year + dims,no,yes,
+gold,gold.features_shock,prev2_yield_dev_pct,FLOAT,"Deviation from baseline two years before (LAG 2 of yield_dev_pct, %)",gold.fact_crop_year,no,yes,
+gold,gold.features_shock,hist_shock_rate_10y,FLOAT,Share of shock years among the 10 previous years (at least 5 labelled),gold.fact_crop_year,no,yes,
+gold,gold.features_shock,hist_dev_sd_10y,FLOAT,Standard deviation of yield_dev_pct over the 10 previous years: how volatile the series is (percentage points),gold.fact_crop_year,no,yes,
+gold,gold.features_shock,yield_trend_pct,FLOAT,"Slope of the least-squares line of LOG(yield) on the year over the 10 previous years, as % per year",gold.fact_crop_year,no,yes,
+gold,gold.features_shock,trend_gap_pct,FLOAT,"That trend line extrapolated to this year, against baseline_yield_hg_ha (%): where the trend expects the yield relative to the label's reference",gold.fact_crop_year,no,yes,
 gold,gold.features_shock,is_shock,TINYINT,"LABEL: 1 if yield_dev_pct <= -15, else 0",gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,country_name,NVARCHAR(100),Conformed country name (source spelling mapped through silver.country_alias),gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,iso3,NVARCHAR(10),ISO 3166-1 alpha-3 country code,gold.fact_crop_year + dims,no,yes,
@@ -214,6 +236,11 @@ gold,gold.vw_ml_dataset,yield_dev_pct,FLOAT,"Yield / baseline - 1, in %",gold.fa
 gold,gold.vw_ml_dataset,is_shock,TINYINT,"LABEL: 1 if yield_dev_pct <= -15, else 0",gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,prev_yield_dev_pct,FLOAT,Last year's yield_dev_pct (known before the harvest),gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,prev_is_shock,TINYINT,Last year's label (known before the harvest; NULL if no label last year),gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,prev2_yield_dev_pct,FLOAT,"Deviation from baseline two years before (LAG 2 of yield_dev_pct, %)",gold.fact_crop_year,no,yes,
+gold,gold.vw_ml_dataset,hist_shock_rate_10y,FLOAT,Share of shock years among the 10 previous years (at least 5 labelled),gold.fact_crop_year,no,yes,
+gold,gold.vw_ml_dataset,hist_dev_sd_10y,FLOAT,Standard deviation of yield_dev_pct over the 10 previous years: how volatile the series is (percentage points),gold.fact_crop_year,no,yes,
+gold,gold.vw_ml_dataset,yield_trend_pct,FLOAT,"Slope of the least-squares line of LOG(yield) on the year over the 10 previous years, as % per year",gold.fact_crop_year,no,yes,
+gold,gold.vw_ml_dataset,trend_gap_pct,FLOAT,"That trend line extrapolated to this year, against baseline_yield_hg_ha (%): where the trend expects the yield relative to the label's reference",gold.fact_crop_year,no,yes,
 gold,gold.vw_ml_dataset,rainfall_mm,FLOAT,Annual rainfall of the country-year (mm),gold.fact_crop_year + dims,no,no,
 gold,gold.vw_ml_dataset,rain_dev_pct,FLOAT,"Rainfall / country long-term mean - 1, in %",gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,rain_is_imputed,TINYINT,1 = rainfall imputed with the country mean,gold.fact_crop_year + dims,no,no,
@@ -234,6 +261,12 @@ gold,gold.vw_ml_dataset,temp_max_c,FLOAT,"Highest temperature of the year at the
 gold,gold.vw_ml_dataset,temp_min_c,FLOAT,"Lowest temperature of the year at the capital city (NASA POWER T2M_MIN, deg C)",gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,wind_speed_ms,FLOAT,"Mean wind speed at 2 m at the capital city (NASA POWER WS2M, m/s)",gold.fact_crop_year + dims,no,yes,
 gold,gold.vw_ml_dataset,wind_speed_max_ms,FLOAT,"Highest wind speed of the year at 2 m at the capital city (NASA POWER WS2M_MAX, m/s)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,humidity_z,FLOAT,"Relative humidity minus the mean of the previous 30 years, divided by their standard deviation (moving normal, like precip_z)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,temp_max_z,FLOAT,"Highest temperature of the year minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,temp_min_z,FLOAT,"Lowest temperature of the year minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,wind_speed_z,FLOAT,"Mean wind speed minus the mean of the previous 10 years, divided by their standard deviation (NASA POWER, at least 5 years)",gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,prev_precip_z,FLOAT,Last year's precip_z (moisture carried over into the season),gold.fact_crop_year + dims,no,yes,
+gold,gold.vw_ml_dataset,prev_humidity_z,FLOAT,Last year's humidity_z,gold.fact_crop_year + dims,no,yes,
 semantic,semantic.metric_catalog,metric_name,NVARCHAR(100),Metric identifier (name in semantic/metrics.yml),semantic/metrics.yml (python -m src.semantic.sync_metrics),no,no,
 semantic,semantic.metric_catalog,label,NVARCHAR(200),Display name,semantic/metrics.yml (python -m src.semantic.sync_metrics),no,no,
 semantic,semantic.metric_catalog,definition,NVARCHAR(1000),Business meaning of the metric,semantic/metrics.yml (python -m src.semantic.sync_metrics),no,no,

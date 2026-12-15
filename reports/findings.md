@@ -67,42 +67,64 @@ detection (before national statistics are published), not a pre-season forecast.
 
 ### 3.1 Ablation: test ROC-AUC
 
-A-C reproduce the original study exactly; D and E add the two weather sources on top of A and C.
+A-C reproduce the original study exactly; D and E add the two weather sources on top of A and C; F adds
+the weather z-scores (humidity against the previous 30 years, NASA extremes and wind against the previous
+10, last year's moisture) and the series history of the 10 previous years (shock rate, volatility, trend,
+trend vs baseline) to E.
 
-| model | A. climate only | B. + crop, region, rainfall level | C. + last year's yield | D. A + weather data | E. C + weather data |
-|---|---|---|---|---|---|
-| Decision Tree | 0.521 | 0.625 | 0.738 | 0.569 | 0.734 |
-| Naive Bayes | 0.565 | 0.654 | 0.722 | 0.583 | 0.711 |
-| k-NN | 0.542 | 0.615 | 0.738 | 0.582 | 0.736 |
-| Bagging | 0.550 | 0.656 | 0.764 | 0.629 | **0.784** |
-| AdaBoost | 0.551 | 0.661 | 0.765 | 0.621 | 0.777 |
+| model | A. climate only | B. + crop, region, rainfall level | C. + last year's yield | D. A + weather data | E. C + weather data | F. E + weather z + series history |
+|---|---|---|---|---|---|---|
+| Decision Tree | 0.521 | 0.625 | 0.738 | 0.569 | 0.734 | 0.764 |
+| Naive Bayes | 0.565 | 0.654 | 0.722 | 0.583 | 0.711 | 0.724 |
+| k-NN | 0.541 | 0.614 | 0.738 | 0.586 | 0.736 | 0.746 |
+| Bagging | 0.550 | 0.656 | 0.764 | 0.629 | 0.784 | 0.795 |
+| AdaBoost | 0.551 | 0.661 | 0.765 | 0.621 | 0.777 | 0.793 |
+| Random Forest | 0.553 | 0.666 | 0.776 | 0.623 | 0.782 | **0.801** |
+| Gradient Boosting | 0.533 | 0.660 | 0.771 | 0.616 | 0.775 | 0.797 |
 
-### 3.2 Full feature set with weather (E)
+Every classifier improves from E to F.
+
+**Why F helps (the logic gap it closes).** The label compares the yield with the mean of the previous 5
+years. Whether a 15 % drop happens therefore depends on how volatile and shock-prone the series is and on
+where its trend stands against that mean; with only last year's outcome (sets C and E) the models could not
+tell a volatile Sahel sorghum series from a stable, rising one. The history features use only the 10 years
+before the crop-year (`tests/test_pipeline.py` recomputes them from Silver). The weather z-scores fix an
+inconsistency: humidity was measured against a fixed 1961-1990 normal that drifts with warming, and the NASA
+extremes and wind entered only as levels, which describe where a country is rather than what the year was
+like (the old rule "lowest temperature > 6.8 °C" was a tropics flag). A random forest beats plain Bagging
+because it offers each split a random subset of features, so last year's deviation cannot dominate every tree.
+
+### 3.2 Full feature set F
 
 | model | threshold | CV ROC-AUC | Accuracy | Precision | Recall | F1 | ROC-AUC | PR-AUC |
 |---|---|---|---|---|---|---|---|---|
-| Decision Tree | 0.76 | 0.747 | 0.846 | 0.269 | 0.386 | 0.317 | 0.734 | 0.294 |
-| Naive Bayes | 0.98 | 0.700 | 0.837 | 0.258 | 0.406 | 0.316 | 0.711 | 0.223 |
-| k-NN | 0.19 | 0.773 | 0.849 | 0.297 | 0.462 | 0.361 | 0.736 | 0.293 |
-| **Bagging** (best CV) | 0.42 | **0.794** | 0.843 | 0.302 | **0.523** | **0.383** | **0.784** | **0.337** |
-| AdaBoost | 0.36 | 0.784 | 0.876 | 0.351 | 0.393 | 0.371 | 0.777 | 0.326 |
+| Decision Tree | 0.62 | 0.763 | 0.828 | 0.285 | 0.566 | 0.379 | 0.764 | 0.281 |
+| Naive Bayes | 0.96 | 0.732 | 0.824 | 0.253 | 0.457 | 0.325 | 0.724 | 0.253 |
+| k-NN | 0.21 | 0.782 | 0.876 | 0.356 | 0.411 | 0.382 | 0.746 | 0.347 |
+| Bagging | 0.41 | 0.813 | 0.849 | 0.312 | 0.520 | 0.390 | 0.795 | 0.365 |
+| AdaBoost | 0.36 | 0.803 | 0.871 | 0.342 | 0.419 | 0.377 | 0.793 | 0.344 |
+| **Random Forest** (best CV) | 0.42 | **0.821** | 0.847 | 0.312 | **0.538** | 0.395 | **0.801** | 0.380 |
+| Gradient Boosting | 0.22 | 0.810 | 0.870 | 0.353 | 0.482 | 0.407 | 0.797 | 0.389 |
 | Rule: "shock if last year was a shock" | – | – | 0.880 | 0.360 | 0.378 | 0.369 | 0.655 | 0.194 |
 
-Accuracy, precision, recall, F1, ROC-AUC and PR-AUC are on the test years 2008-2013. Bagging on set E has
-the best CV ROC-AUC of all 25 model x feature-set combinations, so it is the production model
-(`python -m src.mining.score`, `ml.model_run` version 2.0); its CV ROC-AUC per fold is 0.785, 0.792,
-0.807 and 0.794. In the test years it detects **206 of 394 shocks (52 %)** and raises 477 false alarms
-out of 3,851 normal crop-years (12.4 %). Without the weather data (set C) Bagging detected 174 (44 %) at
-9 % false alarms; ROC-AUC rises from 0.764 to 0.784 and F1 from 0.377 to 0.383, while PR-AUC stays the
-same (0.337 vs 0.338).
+Accuracy, precision, recall, F1, ROC-AUC and PR-AUC are on the test years 2008-2013. The Random Forest on
+set F has the best CV ROC-AUC of all 42 model x feature-set combinations, so it is the production model
+(`python -m src.mining.score`, `ml.model_run` version 3.0). In the test years it detects **212 of 394
+shocks (54 %)** and raises 467 false alarms out of 3,851 normal crop-years (12.1 %). The previous
+production model, Bagging on set E, detected 206 (52 %) at 12.4 % false alarms with ROC-AUC 0.784, PR-AUC
+0.337 and F1 0.383: set F improves every metric, PR-AUC by 13 %.
+
+Honest ceiling: national annual data limit this task to about 0.80 ROC-AUC under a strict time split. A
+detrended label (15 % below the 10-year trend) was also tried: its PR-AUC is higher only because its base
+rate is higher (13.7 %), the lift over the base rate does not improve, so the label was kept.
 
 ### 3.3 IF-THEN rules (shallow Decision Tree)
 
 | rule | train shock rate | lift | test shock rate |
 |---|---|---|---|
-| last year's deviation ≤ −19.7 % AND lowest temperature > 6.8 °C AND humidity anomaly ≤ +0.49 pp | 57.3 % | 5.4 | 50.7 % |
-| last year's deviation ≤ −19.7 % AND lowest temperature ≤ 6.8 °C AND precipitation z ≤ −0.77 | 49.2 % | 4.7 | 35.3 % |
-| −19.7 % < last year's deviation ≤ −8.6 % AND humidity anomaly ≤ −1.41 pp AND wind speed > 2.19 m/s | 36.3 % | 3.5 | 21.7 % |
+| last year's deviation ≤ −19.7 % AND two years ago ≤ −14.6 % AND rainfall level > 689 mm | 63.8 % | 6.1 | 61.0 % |
+| last year's deviation ≤ −19.7 % AND two years ago > −14.6 % AND lowest temperature > 6.8 °C | 44.8 % | 4.3 | 40.0 % |
+| −19.7 % < last year's deviation ≤ −8.6 % AND humidity anomaly ≤ −1.41 pp AND 10-year volatility > 11.9 pp | 36.0 % | 3.4 | 20.0 % |
 | *weather only (set D):* humidity anomaly ≤ −3.24 pp AND highest temperature > 33.1 °C | 24.9 % | 2.4 | **15.2 %** |
 | *climate only (set A):* 0.91 < temperature anomaly ≤ 1.26 °C AND pesticide intensity ≤ 4.15 | 19.5 % | 1.8 | **10.3 %** |
 
@@ -112,13 +134,13 @@ cut-off learned in the 1990s marks many ordinary years in the 2010s.
 
 ### 3.4 Drivers and subgroups
 
-* Permutation importance of the production model (drop in test ROC-AUC): last year's deviation 0.169,
-  **humidity anomaly 0.024**, rainfall level 0.023, crop 0.019, highest temperature 0.013, pesticide
-  intensity 0.012, lowest temperature 0.007, wind speed 0.003, temperature anomaly 0.003, region 0.001.
-  Precipitation anomaly, precipitation z and weather condition add nothing once humidity is in the model:
-  they carry the same dry-year signal.
-* Test ROC-AUC by crop runs from 0.70 (wheat) to 0.81 (cassava). By region it runs from 0.70
-  (Europe & Central Asia) to 0.79 (Sub-Saharan Africa); South Asia's 0.98 and North America's 0.81 rest
+* Permutation importance of the production model (drop in test ROC-AUC): last year's deviation 0.044,
+  **10-year volatility of the series 0.029**, last year's label 0.010, humidity anomaly 0.008, crop 0.004,
+  rainfall level 0.003, deviation two years ago 0.003, highest-temperature z 0.002. The random forest
+  spreads the signal over correlated features, so each single drop is smaller than for Bagging (whose
+  last-year deviation alone was worth 0.169).
+* Test ROC-AUC by crop runs from 0.72 (wheat) to 0.86 (plantains); by region from 0.73 (Europe & Central
+  Asia) to 0.81 (Latin America), Sub-Saharan Africa 0.80; South Asia's 0.98 and North America's 0.80 rest
   on 7 and 3 shocks.
 
 ### 3.5 Regression baseline (linear regression on `yield_dev_pct`, winsorised)
@@ -160,10 +182,11 @@ the weather condition). There are 294 rules with consequent SHOCK and lift > 1.
 1. **Can a yield shock be detected early, in the season it happens, from rainfall, temperature and pesticide intensity?**
    Not from the three original national annual features alone: test ROC-AUC 0.52-0.57. The new weather
    data (ERA5 precipitation and humidity, NASA temperature extremes and wind) makes the season's weather
-   measurable and raises that to 0.57-0.63. With crop, region, aridity and last year's yield outcome,
-   Bagging ranks risk usefully (ROC-AUC 0.78, PR-AUC 0.34 against a 9 % base rate) and catches 52 % of
-   shocks at a 12 % false-alarm rate. Most of the skill still comes from shock persistence and structural
-   vulnerability; the weather adds about 0.02 ROC-AUC and 8 points of recall on top.
+   measurable and raises that to 0.57-0.63. With crop, region, aridity, last year's yield outcome and
+   each series' own 10-year history (shock rate, volatility, trend), a random forest ranks risk usefully
+   (ROC-AUC 0.80, PR-AUC 0.38 against a 9 % base rate) and catches 54 % of shocks at a 12 % false-alarm
+   rate. Most of the skill comes from persistence and structural vulnerability (how volatile and
+   shock-prone the series is); the season's weather adds a modest, consistent gain, mainly through dryness.
 2. **Which combinations of climate stress produce shocks?** Dry years, above all dry and hot years: the
    driest fifth of years has twice the shock rate of the wettest (15.7 % vs 8.3 %), "Hot & dry" years have
    14.4 %, and low humidity with a high maximum temperature is the one weather-only rule that holds in the

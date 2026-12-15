@@ -4,11 +4,12 @@ The network is evaluated with exactly the protocol of notebook 02 (src.mining.he
 train 1990-2007 with forward-chaining cross-validation, decision threshold chosen on the CV
 predictions only, one test on 2008-2013. Because a neural network depends on its random
 initialisation, every feature set is run with several seeds and the mean and standard deviation
-are reported. The production model stays the one with the best CV ROC-AUC (Bagging on set E).
+are reported. The production model stays the one with the best CV ROC-AUC (Random Forest on
+set F, src.mining.score), and the network is compared with it on every feature set.
 
 Run from the project root (reads data/exports/ml_dataset.csv, rebuilt if missing):
-    python -m src.mining.deep_model            all five feature sets, 5 seeds each
-    python -m src.mining.deep_model --quick    feature sets C and E, 2 seeds
+    python -m src.mining.deep_model            all six feature sets, 5 seeds each
+    python -m src.mining.deep_model --quick    feature sets C and F, 2 seeds
 
 Writes reports/tables/deep_learning_runs.csv (one row per set x seed),
 reports/tables/deep_learning_results.csv (mean and SD per set) and
@@ -32,6 +33,7 @@ from src import config as cfg
 from src.mining import helpers as mn
 from src.mining import plotting as viz
 from src.mining.data import load_ml_dataset
+from src.mining.score import IMPROVED_MODEL
 
 TABLES_DIR = cfg.PROJECT_ROOT / "reports" / "tables"
 MODEL_NAME = "Neural network (MLP 64-32)"
@@ -87,12 +89,13 @@ def summarise(runs: pd.DataFrame) -> pd.DataFrame:
 def plot(summary: pd.DataFrame) -> None:
     viz.apply_style()
     ref = pd.read_csv(TABLES_DIR / "classification_results.csv")
-    bag = ref[ref.model == "Bagging"].set_index("feature_set")
+    prod = ref[ref.model == IMPROVED_MODEL].set_index("feature_set")
     sets = list(summary.feature_set)
     x = np.arange(len(sets))
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
     for ax, metric in zip(axes, ["ROC-AUC", "PR-AUC"]):
-        ax.bar(x - 0.2, bag.loc[sets, f"Test {metric}"], width=0.38, color=viz.SERIES[0], label="Bagging (production)")
+        ax.bar(x - 0.2, prod.loc[sets, f"Test {metric}"], width=0.38, color=viz.SERIES[0],
+               label=f"{IMPROVED_MODEL} (production)")
         ax.bar(x + 0.2, summary[f"Test {metric} mean"], width=0.38, yerr=summary[f"Test {metric} sd"].fillna(0),
                color=viz.SERIES[1], ecolor=viz.INK_2, capsize=3, label=f"{MODEL_NAME}, mean ± SD")
         ax.set_xticks(x)
@@ -110,7 +113,7 @@ def main() -> int:
     parser.add_argument("--quick", action="store_true", help="sets C and E, 2 seeds")
     args = parser.parse_args()
     all_sets = list(mn.FEATURE_SETS)
-    sets = [all_sets[2], all_sets[4]] if args.quick else all_sets
+    sets = [all_sets[2], all_sets[-1]] if args.quick else all_sets
     seeds = SEEDS[:2] if args.quick else SEEDS
     runs = run(sets, seeds)
     summary = summarise(runs)

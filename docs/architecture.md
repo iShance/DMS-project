@@ -126,9 +126,23 @@ year (gap years are NULL). `LAG` then always means "previous calendar year", and
 | `era5_temp_z`, `precip_z` | (value − mean of the previous 30 years) / their standard deviation (`AVG`/`STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING`) | same calendar year; the normal itself is known before the season |
 | `temp_max_c`, `temp_min_c`, `wind_speed_ms`, `wind_speed_max_ms` | NASA POWER at the capital city | same calendar year (annual value) |
 | `weather_condition` (`dim_weather_condition`) | temperature state (Cool/Normal/Hot) x moisture state (Dry/Normal/Wet), \|z\| ≥ 1 | same calendar year |
+| `humidity_z` | ERA5 humidity against the previous 30 years, like `precip_z` (the fixed-normal `humidity_anomaly_pp` drifts with warming) | same calendar year |
+| `temp_max_z`, `temp_min_z`, `wind_speed_z` | NASA extremes and wind against the previous 10 years (at least 5; NASA starts in 1981). The levels describe where a country is, the z-scores what the year was like | same calendar year |
+| `prev_precip_z`, `prev_humidity_z` | last year's moisture z-scores (`LAG`): drought carried over in the soil | **yes**: last year |
+| `prev2_yield_dev_pct` | deviation two years ago (`LAG 2`) | **yes** |
+| `hist_shock_rate_10y`, `hist_dev_sd_10y` | share of shock years and standard deviation of the deviation over the 10 previous years (at least 5): how shock-prone and volatile the series is | **yes** |
+| `yield_trend_pct`, `trend_gap_pct` | least-squares trend of log(yield) over the 10 previous years (% per year), and that trend at this year against the 5-year baseline (%) | **yes** |
 | `yoy_change_pct`, `yield_dev_pct` | current-year yield measures | **no**: label side only, never a feature |
 
-Only last year's outcome (`prev_*`) is known before the season. The climate, weather and input features
+**Why the series history.** The label compares the yield with the mean of the previous five years, so
+whether a 15 % drop happens depends on how volatile the series is, how often it fell before and where its
+trend stands against that mean. With only last year's outcome a model cannot tell a volatile, shock-prone
+series from a stable, rising one. The history features give it that information from past years only
+(`tests/test_pipeline.py` recomputes them from Silver). Computed z-scores, spreads and trends with
+\|value\| < 10⁻⁶ are stored as exactly 0 in both SQL and pandas (`ZERO_SNAP`): a flat window is a true
+zero that the two engines otherwise round differently, and tree models would split on the difference.
+
+Last year's outcome, the series history and last year's moisture (`prev_*`, `hist_*`, trends) are known before the season. The climate, weather and input features
 are annual values of the harvest's own calendar year, which for some crops include months after the
 harvest; the models therefore detect a shock in the season it happens (before national yield statistics
 are published), they do not forecast it before planting. No feature uses the current year's yield.
@@ -152,7 +166,7 @@ Foreign keys are not declared, so every table can be truncated on reload. Integr
 
 ### Parameters
 
-`gold.load_gold` accepts `@shock_threshold_pct` (default −15), `@min_baseline_years` (3), `@start_year`
+`gold.load_gold` accepts `@shock_threshold_pct` (default −15), `@min_baseline_years` (3), `@min_history_years` (5), `@start_year`
 (1990) and `@end_year` (2013); `silver.load_silver` accepts `@weather_z_threshold` (1.0). The pandas constants are in `src/config.py`; change both
 together.
 
@@ -179,8 +193,8 @@ The metric views (`sql/04_semantic.sql`, one per business question) use these de
 ## ML outputs (SQL -> Python -> SQL)
 
 `python -m src.mining.score` reads `gold.features_shock`, trains the baseline ("last year's label") and
-the improved model (Bagging on feature set E, full + weather data: the best of 25 model x feature-set
-combinations by CV in notebook 02) with the evaluation protocol of
+the improved model (Random Forest on feature set F, full + weather data + weather z-scores + series
+history: the best of 42 model x feature-set combinations by CV in notebook 02) with the evaluation protocol of
 `src.mining.helpers`, and appends to:
 
 * `ml.model_run`: one row per model and run (version, features, train and test years, threshold, CV and

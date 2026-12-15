@@ -100,9 +100,9 @@ that both give identical results.
 |---|---|
 | joins across sources | `gold.load_gold` step 4 (yield + rainfall + temperature + pesticides) |
 | CTEs | `silver.load_silver`, `gold.load_gold`, `semantic.v_shock_rate_by_climate` |
-| window functions | LAG and `AVG ... ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING` in `gold.load_gold`; `AVG`/`STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING` for the weather z-scores; ROW_NUMBER de-duplication in Silver |
+| window functions | LAG and `AVG ... ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING` in `gold.load_gold`; `AVG`/`STDEV ... ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING` for the weather z-scores; `AVG`/`STDEV ... ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING` for the series history and its least-squares trend; ROW_NUMBER de-duplication in Silver |
 | conditional aggregation | the long -> wide pivot of the weather sources in Silver, `src/quality/profiling.sql`, `semantic.v_shock_detection`, `sql/06_analytics.sql` |
-| data-quality queries | `src/quality/checks.sql` (19 zero-row checks, including one that fails on an empty warehouse) |
+| data-quality queries | `src/quality/checks.sql` (20 zero-row checks, including one that fails on an empty warehouse) |
 | temporal analysis | baseline windows, `semantic.v_shock_rate_by_year`, `sql/06_analytics.sql` Q3, Q8 |
 | dimensional loading | `gold.load_gold` (surrogate keys by ROW_NUMBER) |
 | OLAP | `sql/06_analytics.sql`: ROLLUP, CUBE, PIVOT, slice, dice, drill-down |
@@ -114,10 +114,10 @@ that both give identical results.
 
 - Feature view: `gold.features_shock` (keys, features, label).
 - Baselines vs improved methods: the "last year's label" rule and linear regression vs Decision Tree,
-  Naive Bayes, k-NN, Bagging and AdaBoost, each on five feature sets (A climate only, B + context,
-  C + history, D = A + weather data, E = C + weather data). Forward-chaining CV on 1990-2007, test
-  2008-2013, threshold chosen on CV only. The production model is the best of the 25 combinations by CV
-  (Bagging on E).
+  Naive Bayes, k-NN, Bagging, AdaBoost, Random Forest and Gradient Boosting, each on six feature sets
+  (A climate only, B + context, C + history, D = A + weather data, E = C + weather data, F = E + weather
+  z-scores + 10-year series history). Forward-chaining CV on 1990-2007, test 2008-2013, threshold chosen
+  on CV only. The production model is the best of the 42 combinations by CV (Random Forest on F).
 - Outputs written to SQL: `ml.shock_prediction` (keys, `shock_probability`, `predicted_shock`,
   `model_name`, `model_version`, `run_id`, `generated_at`) and `ml.model_run` (one row per model with
   threshold and metrics).
@@ -137,7 +137,7 @@ that both give identical results.
 | source-to-target reconciliation | Bronze rows = kept + rejected rows; SQL Gold = pandas Gold; SQL reject log = pandas reject log |
 | metric tests | every metric's validation query matches; metric views match pandas |
 | model-output completeness | one prediction per model and test crop-year, keys exist in Gold, reported metrics reproduced |
-| leakage | baselines use only the 5 previous years; the weather z-scores use only the 30 previous years; CV folds never train on later years |
+| leakage | baselines use only the 5 previous years; the weather z-scores use only the 30 (ERA5) or 10 (NASA) previous years; the series history uses only the 10 previous years; CV folds never train on later years |
 
 The SQL tests run when `AGRIPULSE_SQL_CONN` is set and are skipped otherwise.
 

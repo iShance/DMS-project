@@ -24,6 +24,17 @@ def test_forward_chaining_folds_never_train_on_the_future():
         assert years[val_idx].nunique() == 2
 
 
+def test_feature_sets_are_nested_and_in_the_feature_view(ml):
+    """F adds the weather z-scores and the series history to E; every feature is a Gold column."""
+    sets = list(mn.FEATURE_SETS.values())
+    e_num, e_cat = sets[4]
+    f_num, f_cat = sets[5]
+    assert set(e_num) < set(f_num) and e_cat == f_cat
+    assert set(f_num) - set(e_num) == set(mn.WEATHER_Z + mn.SERIES_HISTORY)
+    assert set(f_num + f_cat) <= set(ml.columns)
+    assert set(score.load_features_csv().columns) >= set(f_num + f_cat)
+
+
 def test_best_f1_threshold_is_on_the_grid():
     y = np.array([0, 0, 1, 1, 0, 1])
     p = np.array([0.1, 0.2, 0.8, 0.7, 0.3, 0.9])
