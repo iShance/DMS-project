@@ -5,6 +5,7 @@ that both implementations agree.
 """
 
 import io
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -206,7 +207,8 @@ def test_fact_keys_exist_in_dimensions(layers):
 
 def test_weather_sources_cover_every_crop_year(ml):
     """The weather features are LEFT JOINed: they must not leave a crop-year empty."""
-    assert ml[pipeline.WEATHER_COLUMNS + ["weather_condition"]].notna().all().all()
+    cols = pipeline.WEATHER_COLUMNS + pipeline.WEATHER_Z_COLUMNS + ["weather_condition"]
+    assert ml[cols].notna().all().all()
 
 
 def test_weather_condition_dimension_is_the_3x3_grid(layers):
@@ -235,6 +237,81 @@ def test_moving_normal_uses_only_the_previous_30_years(layers, ml):
         z = (now - window.mean(axis=0)) / window.std(axis=0, ddof=1)
         got = years.merge(ml[["country_name", "year", z_col]].drop_duplicates(), on=["country_name", "year"])
         np.testing.assert_allclose(z, got[z_col], rtol=1e-9, atol=1e-9)
+
+
+def _window(series: pd.Series, keys: list[pd.Series], year: pd.Series, k: int) -> np.ndarray:
+    """(rows x k) matrix of the series in the k years before each row (NaN where absent)."""
+    return np.column_stack([
+        series.reindex(pd.MultiIndex.from_arrays(keys + [year - lag])).to_numpy()
+        for lag in range(1, k + 1)])
+
+
+def test_new_weather_z_scores_use_only_past_years(layers, ml):
+    """humidity_z (30 years) and the NASA z-scores (10 years, at least 5) recomputed from Silver."""
+    c = layers["silver"]["wb_temperature"].set_index(["country_name", "year"])
+    years = ml[["country_name", "year"]].drop_duplicates()
+    got = years.merge(ml[["country_name", "year"] + pipeline.WEATHER_Z_COLUMNS].drop_duplicates(),
+                      on=["country_name", "year"])
+    assert len(got) == len(years)
+    for col, z_col, k, min_years in [
+            ("humidity_pct", "humidity_z", cfg.MOVING_NORMAL_YEARS, cfg.MOVING_NORMAL_YEARS),
+            ("temp_max_c", "temp_max_z", cfg.NASA_NORMAL_YEARS, cfg.MIN_HISTORY_YEARS),
+            ("temp_min_c", "temp_min_z", cfg.NASA_NORMAL_YEARS, cfg.MIN_HISTORY_YEARS),
+            ("wind_speed_ms", "wind_speed_z", cfg.NASA_NORMAL_YEARS, cfg.MIN_HISTORY_YEARS)]:
+        window = _window(c[col], [got.country_name], got.year, k)
+        now = c[col].reindex(pd.MultiIndex.from_arrays([got.country_name, got.year])).to_numpy()
+        assert (np.isfinite(window).sum(axis=1) >= min_years).all(), z_col
+        z = (now - np.nanmean(window, axis=1)) / np.nanstd(window, axis=1, ddof=1)
+        np.testing.assert_allclose(got[z_col], z, rtol=1e-9, atol=cfg.ZERO_SNAP, err_msg=z_col)
+    # last year's moisture is last year's z-score
+    for z_col, prev_col in [("precip_z", "prev_precip_z"), ("humidity_z", "prev_humidity_z")]:
+        last = (ml[["country_name", "year", z_col]].drop_duplicates()
+                .assign(year=lambda d: d.year + 1).rename(columns={z_col: "last_year"}))
+        both = got.merge(last, on=["country_name", "year"])
+        assert len(both) > 2_000
+        np.testing.assert_allclose(both[prev_col], both["last_year"], rtol=1e-12, err_msg=prev_col)
+
+
+def test_series_history_uses_only_the_ten_previous_years(layers, ml):
+    """Recompute every series-history feature from the full yield history, previous years only."""
+    full = pipeline._yield_features(layers["silver"]["fao_yield"]).set_index(KEYS)
+    keys, year, k = [ml.country_name, ml.crop_name], ml.year, cfg.HISTORY_YEARS
+
+    dev2 = full.yield_dev_pct.reindex(pd.MultiIndex.from_arrays(keys + [year - 2])).to_numpy()
+    np.testing.assert_allclose(ml.prev2_yield_dev_pct, dev2, rtol=1e-12)
+
+    shocks, devs = _window(full.is_shock, keys, year, k), _window(full.yield_dev_pct, keys, year, k)
+    enough = np.isfinite(shocks).sum(axis=1) >= cfg.MIN_HISTORY_YEARS
+    with np.errstate(all="ignore"), warnings.catch_warnings():   # rows with an empty window
+        warnings.simplefilter("ignore", RuntimeWarning)
+        rate = np.where(enough, np.nanmean(shocks, axis=1), np.nan)
+        sd = np.where(enough, np.nanstd(devs, axis=1, ddof=1), np.nan)
+    np.testing.assert_allclose(ml.hist_shock_rate_10y, rate, rtol=1e-9)
+    np.testing.assert_allclose(ml.hist_dev_sd_10y, sd, rtol=1e-9, atol=cfg.ZERO_SNAP)
+
+    # least-squares line of log(yield) on the year, fitted on the previous 10 years only
+    ly = np.log(_window(full.yield_hg_ha, keys, year, k))
+    t = np.where(np.isfinite(ly), (year.to_numpy()[:, None] - np.arange(1, k + 1)) - 2000.0, np.nan)
+    enough = np.isfinite(ly).sum(axis=1) >= cfg.MIN_HISTORY_YEARS
+    with np.errstate(all="ignore"), warnings.catch_warnings():   # rows with an empty window
+        warnings.simplefilter("ignore", RuntimeWarning)
+        mt, my = np.nanmean(t, axis=1), np.nanmean(ly, axis=1)
+        slope = np.nansum((t - mt[:, None]) * (ly - my[:, None]), axis=1) / np.nansum((t - mt[:, None]) ** 2, axis=1)
+        slope = np.where(enough, slope, np.nan)
+        gap = (np.exp(my + slope * (year.to_numpy() - 2000 - mt)) / ml.baseline_yield_hg_ha - 1) * 100
+    np.testing.assert_allclose(ml.yield_trend_pct, (np.exp(slope) - 1) * 100, rtol=1e-6, atol=cfg.ZERO_SNAP)
+    np.testing.assert_allclose(ml.trend_gap_pct, gap, rtol=1e-6, atol=cfg.ZERO_SNAP)
+
+
+def test_series_history_coverage_and_ranges(ml):
+    h = ml[pipeline.HISTORY_COLUMNS]
+    assert h.notna().mean().min() > 0.95          # a few series start too late for 5 previous years
+    assert ml.hist_shock_rate_10y.dropna().between(0, 1).all()
+    assert (ml.hist_dev_sd_10y.dropna() >= 0).all()
+    # near-zero values are stored as exactly 0, so SQL and pandas give the same tree splits
+    for col in pipeline.HISTORY_COLUMNS[2:] + pipeline.WEATHER_Z_COLUMNS:
+        v = ml[col].dropna().abs()
+        assert not ((v > 0) & (v < cfg.ZERO_SNAP)).any(), col
 
 
 def test_label_matches_threshold(ml):

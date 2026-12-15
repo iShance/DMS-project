@@ -100,6 +100,22 @@ MOISTURE_STATES = [("Dry", "precipitation z <= -1 vs the previous 30 years"),
                    ("Normal", "-1 < precipitation z < +1"),
                    ("Wet", "precipitation z >= +1 vs the previous 30 years")]
 
+# Series history features (gold.load_gold step 2): the HISTORY_YEARS calendar years before the
+# crop-year, used only when at least MIN_HISTORY_YEARS of them have a value. They describe how
+# volatile, shock-prone and trending a country-crop series has been, all known before the season.
+HISTORY_YEARS = 10
+MIN_HISTORY_YEARS = 5
+
+# NASA POWER z-scores (max/min temperature, wind speed) use the previous NASA_NORMAL_YEARS years,
+# because the NASA series start in 1981; ERA5 humidity uses MOVING_NORMAL_YEARS like temperature
+# and precipitation.
+NASA_NORMAL_YEARS = 10
+
+# Computed z-scores, trends and spreads with |value| < ZERO_SNAP are stored as exactly 0 (in SQL
+# and pandas). A flat window gives a true 0 that the two engines otherwise round differently
+# (0 vs 1e-14); tree models read features as float32 and would treat those as distinct values.
+ZERO_SNAP = 1e-6
+
 # Time-ordered evaluation split used by the notebooks.
 TRAIN_END_YEAR = 2007  # train 1990-2007, test 2008-2013
 RANDOM_STATE = 42

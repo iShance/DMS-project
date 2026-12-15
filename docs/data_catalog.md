@@ -24,6 +24,11 @@ The Gold layer exists in SQL Server (`gold.*`) and as CSV files in `data/exports
 | **is_shock** | TINYINT | **label**: 1 if yield_dev_pct ≤ −15 |
 | prev_yield_dev_pct | FLOAT | last year's yield_dev_pct |
 | prev_is_shock | TINYINT | last year's label |
+| prev2_yield_dev_pct | FLOAT | yield_dev_pct two years ago |
+| hist_shock_rate_10y | FLOAT | share of shock years among the 10 previous years (at least 5 labelled) |
+| hist_dev_sd_10y | FLOAT | standard deviation of yield_dev_pct over the 10 previous years: volatility (pp) |
+| yield_trend_pct | FLOAT | least-squares trend of log(yield) over the 10 previous years, % per year |
+| trend_gap_pct | FLOAT | that trend at this year against baseline_yield_hg_ha, in % |
 | rainfall_mm | FLOAT | annual rainfall (static long-term value in this source, see data_quality.md; used as the aridity level) |
 | rain_dev_pct | FLOAT | rainfall / country long-term mean - 1, in % |
 | rain_is_imputed | TINYINT | 1 if the rainfall value was filled with the country mean |
@@ -44,9 +49,18 @@ The Gold layer exists in SQL Server (`gold.*`) and as CSV files in `data/exports
 | temp_min_c | FLOAT | lowest temperature of the year at the capital city (NASA POWER, °C) |
 | wind_speed_ms | FLOAT | mean wind speed at 2 m at the capital city (NASA POWER, m/s) |
 | wind_speed_max_ms | FLOAT | highest wind speed of the year at 2 m at the capital city (NASA POWER, m/s) |
+| humidity_z | FLOAT | (humidity_pct - mean of the previous 30 years) / their standard deviation |
+| temp_max_z | FLOAT | (temp_max_c - mean of the previous 10 years) / their standard deviation |
+| temp_min_z | FLOAT | (temp_min_c - mean of the previous 10 years) / their standard deviation |
+| wind_speed_z | FLOAT | (wind_speed_ms - mean of the previous 10 years) / their standard deviation |
+| prev_precip_z | FLOAT | last year's precip_z |
+| prev_humidity_z | FLOAT | last year's humidity_z |
 
 The weather features come from `silver.wb_temperature` and are attached with LEFT JOIN, so they never remove a crop-year; the quality check
-`fact_weather_complete` proves that every row has them.
+`fact_weather_complete` proves that every row has them. The series-history columns (`prev2_*`, `hist_*`,
+`yield_trend_pct`, `trend_gap_pct`) use only the 10 calendar years before the crop-year and are NULL for
+the few series with fewer than 5 of them (1-3.4 % of rows). Computed z-scores, spreads and trends with
+|value| < 10⁻⁶ are stored as exactly 0.
 
 ## gold.dim_country
 
@@ -116,8 +130,11 @@ The documented feature view the classifier reads (`python -m src.mining.score`):
 features `rain_dev_pct, temp_anomaly_c, pesticide_intensity, rainfall_mm, prev_yield_dev_pct,
 prev_is_shock`, the weather features `era5_temp_anomaly_c, era5_temp_z, humidity_anomaly_pp,
 precip_anomaly_pct, precip_z, temp_max_c, temp_min_c, wind_speed_ms, wind_speed_max_ms,
-weather_condition`, and the label `is_shock`. Feature sets A-E in `src/mining/helpers.py` are subsets of
-these columns; the production model uses E (all of them).
+weather_condition`, the weather z-scores `humidity_z, temp_max_z, temp_min_z, wind_speed_z,
+prev_precip_z, prev_humidity_z`, the series history `prev2_yield_dev_pct, hist_shock_rate_10y,
+hist_dev_sd_10y, yield_trend_pct, trend_gap_pct`, and the label `is_shock`. Feature sets A-F in
+`src/mining/helpers.py` are subsets of these columns; the production model (Random Forest) uses F (all of
+them).
 
 ## Semantic metric views
 

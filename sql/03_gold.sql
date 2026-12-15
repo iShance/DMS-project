@@ -118,6 +118,12 @@ CREATE TABLE gold.fact_crop_year (
     is_shock              TINYINT NOT NULL, -- 1 = yield_dev_pct <= threshold
     prev_yield_dev_pct    FLOAT,            -- last year's deviation (known in advance)
     prev_is_shock         TINYINT,          -- last year's label (known in advance)
+    -- series history: the 10 calendar years before the crop-year (at least 5 present), known in advance
+    prev2_yield_dev_pct   FLOAT,            -- deviation two years ago (LAG 2)
+    hist_shock_rate_10y   FLOAT,            -- share of shock years
+    hist_dev_sd_10y       FLOAT,            -- standard deviation of yield_dev_pct (volatility)
+    yield_trend_pct       FLOAT,            -- log-linear yield trend, % per year
+    trend_gap_pct         FLOAT,            -- that trend extrapolated to this year vs the baseline, %
     -- climate and input features
     rainfall_mm           FLOAT   NOT NULL,
     rain_dev_pct          FLOAT,            -- % deviation from country long-term mean
@@ -140,6 +146,13 @@ CREATE TABLE gold.fact_crop_year (
     temp_min_c              FLOAT,          -- lowest temperature of the year (NASA, capital)
     wind_speed_ms           FLOAT,          -- mean wind speed at 2 m (NASA, capital)
     wind_speed_max_ms       FLOAT,          -- highest wind speed of the year (NASA, capital)
+    -- the year's weather against the country's own past, and last year's moisture
+    humidity_z              FLOAT,          -- ERA5 humidity vs the previous 30 years, standard deviations
+    temp_max_z              FLOAT,          -- NASA highest temperature vs the previous 10 years
+    temp_min_z              FLOAT,          -- NASA lowest temperature vs the previous 10 years
+    wind_speed_z            FLOAT,          -- NASA mean wind speed vs the previous 10 years
+    prev_precip_z           FLOAT,          -- last year's precip_z
+    prev_humidity_z         FLOAT,          -- last year's humidity_z
     CONSTRAINT pk_gold_fact_crop_year PRIMARY KEY (country_key, crop_key, year_key)
 );
 GO
@@ -164,6 +177,18 @@ Feature engineering
                       is_shock             = yield_dev_pct <= @shock_threshold_pct
                       prev_yield_dev_pct, prev_is_shock = LAG of the two above
                     The history starts in 1961, so 1990 rows have a baseline.
+    series history  over the 10 previous calendar years (ROWS BETWEEN 10
+                    PRECEDING AND 1 PRECEDING), kept when >= @min_history_years
+                    of them have a value:
+                      prev2_yield_dev_pct  = LAG(yield_dev_pct, 2)
+                      hist_shock_rate_10y  = AVG(is_shock)
+                      hist_dev_sd_10y      = STDEV(yield_dev_pct)
+                      yield_trend_pct      = least-squares slope of LOG(yield) on
+                                             the year, from window averages
+                      trend_gap_pct        = that trend line at this year vs the
+                                             baseline (where the trend expects
+                                             the yield, relative to the label's
+                                             reference)
     rainfall        rain_dev_pct   = rainfall / country long-term mean - 1
     temperature     temp_anomaly_c = avg_temp - country mean of 1961-1990
                     (WMO normal period, before the analysis window)
@@ -174,6 +199,11 @@ Feature engineering
                     against the country's 1961-1990 mean; the z-scores, states,
                     max/min temperature and wind speed are read as they are
                     from silver.wb_temperature
+    weather z       the year against the country's own past, over the gap-free
+                    ERA5 years: humidity_z vs the previous 30 years; temp_max_z,
+                    temp_min_z, wind_speed_z vs the previous 10 years (NASA
+                    starts in 1981; >= @min_history_years present);
+                    prev_precip_z, prev_humidity_z = LAG of the z-scores
     weather cond.   temp_state x moisture_state, see dim_weather_condition
 
 A fact row is kept only when the yield label and the four sources (yield,
@@ -190,6 +220,7 @@ Usage
 CREATE OR ALTER PROCEDURE gold.load_gold
     @shock_threshold_pct FLOAT = -15.0,
     @min_baseline_years  INT   = 3,
+    @min_history_years   INT   = 5,      -- = src/config.py MIN_HISTORY_YEARS
     @start_year          INT   = 1990,
     @end_year            INT   = 2013
 AS
@@ -215,7 +246,7 @@ BEGIN
         -- 1. Climate normals
         ---------------------------------------------------------------
         DROP TABLE IF EXISTS #temp_normal, #rain_normal, #yield_features, #pest_features, #stage,
-                             #climate_normal, #climate_features;
+                             #climate_normal, #climate_features, #weather_z;
 
         SELECT country_name, AVG(avg_temp_c) AS temp_normal_c
         INTO #temp_normal
@@ -243,6 +274,73 @@ BEGIN
         HAVING COUNT(era5_temp_c) >= 20 AND COUNT(humidity_pct) >= 20 AND COUNT(precip_mm) >= 20;
 
         ---------------------------------------------------------------
+        -- 1a. The year's weather against the country's own past, over the gap-free
+        --     ERA5 years (the same rows as the Silver z-scores): humidity vs the
+        --     previous 30 years, NASA extremes and wind vs the previous 10 years
+        --     (window sizes = src/config.py MOVING_NORMAL_YEARS, NASA_NORMAL_YEARS)
+        ---------------------------------------------------------------
+        WITH trailing AS (
+            SELECT
+                country_name, year, humidity_pct, precip_z, temp_max_c, temp_min_c, wind_speed_ms,
+                AVG(humidity_pct)    OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS hum_mean,
+                STDEV(humidity_pct)  OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS hum_sd,
+                COUNT(humidity_pct)  OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 30 PRECEDING AND 1 PRECEDING) AS hum_n,
+                AVG(temp_max_c)      OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS tmax_mean,
+                STDEV(temp_max_c)    OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS tmax_sd,
+                COUNT(temp_max_c)    OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS tmax_n,
+                AVG(temp_min_c)      OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS tmin_mean,
+                STDEV(temp_min_c)    OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS tmin_sd,
+                COUNT(temp_min_c)    OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS tmin_n,
+                AVG(wind_speed_ms)   OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS wind_mean,
+                STDEV(wind_speed_ms) OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS wind_sd,
+                COUNT(wind_speed_ms) OVER (PARTITION BY country_name ORDER BY year
+                                           ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING) AS wind_n
+            FROM silver.wb_temperature
+            WHERE era5_temp_c IS NOT NULL OR humidity_pct IS NOT NULL OR precip_mm IS NOT NULL
+        ),
+        scored AS (
+            SELECT
+                country_name, year, precip_z,
+                CASE WHEN hum_n = 30
+                     THEN (humidity_pct - hum_mean) / NULLIF(hum_sd, 0) END      AS humidity_z,
+                CASE WHEN tmax_n >= @min_history_years
+                     THEN (temp_max_c - tmax_mean) / NULLIF(tmax_sd, 0) END      AS temp_max_z,
+                CASE WHEN tmin_n >= @min_history_years
+                     THEN (temp_min_c - tmin_mean) / NULLIF(tmin_sd, 0) END      AS temp_min_z,
+                CASE WHEN wind_n >= @min_history_years
+                     THEN (wind_speed_ms - wind_mean) / NULLIF(wind_sd, 0) END   AS wind_speed_z
+            FROM trailing
+        ),
+        -- |z| < 1e-6 is stored as exactly 0 (= src/config.py ZERO_SNAP): a year equal to its
+        -- mean is a true 0 that SQL and pandas otherwise round differently (0 vs 1e-14)
+        snapped AS (
+            SELECT
+                country_name, year, precip_z,
+                CASE WHEN ABS(humidity_z)   < 1e-6 THEN 0.0E0 ELSE humidity_z END   AS humidity_z,
+                CASE WHEN ABS(temp_max_z)   < 1e-6 THEN 0.0E0 ELSE temp_max_z END   AS temp_max_z,
+                CASE WHEN ABS(temp_min_z)   < 1e-6 THEN 0.0E0 ELSE temp_min_z END   AS temp_min_z,
+                CASE WHEN ABS(wind_speed_z) < 1e-6 THEN 0.0E0 ELSE wind_speed_z END AS wind_speed_z
+            FROM scored
+        )
+        SELECT
+            country_name, year, humidity_z, temp_max_z, temp_min_z, wind_speed_z,
+            LAG(precip_z)   OVER (PARTITION BY country_name ORDER BY year) AS prev_precip_z,
+            LAG(humidity_z) OVER (PARTITION BY country_name ORDER BY year) AS prev_humidity_z
+        INTO #weather_z
+        FROM snapped;
+
+        ---------------------------------------------------------------
         -- 1b. ERA5 anomalies per country-year (z-scores and states come from Silver)
         ---------------------------------------------------------------
         SELECT
@@ -258,10 +356,13 @@ BEGIN
                  THEN (t.precip_mm / n.precip_mean - 1) * 100 END    AS precip_anomaly_pct,
             t.precip_z,
             t.temp_state,
-            t.moisture_state
+            t.moisture_state,
+            wz.humidity_z, wz.temp_max_z, wz.temp_min_z, wz.wind_speed_z,
+            wz.prev_precip_z, wz.prev_humidity_z
         INTO #climate_features
         FROM silver.wb_temperature t
-        JOIN #climate_normal n ON n.country_name = t.country_name;
+        JOIN #climate_normal n ON n.country_name = t.country_name
+        LEFT JOIN #weather_z wz ON wz.country_name = t.country_name AND wz.year = t.year;
 
         ---------------------------------------------------------------
         -- 2. Yield history features (densified series + window functions)
@@ -335,14 +436,65 @@ BEGIN
                 LAG(yield_dev_pct) OVER (PARTITION BY country_name, crop_name ORDER BY year) AS prev_yield_dev_pct,
                 LAG(is_shock)      OVER (PARTITION BY country_name, crop_name ORDER BY year) AS prev_is_shock
             FROM w4
+        ),
+        -- series history over the 10 previous calendar years (= src/config.py HISTORY_YEARS);
+        -- the trend is the least-squares line of LOG(yield) on (year - 2000)
+        w6 AS (
+            SELECT
+                *,
+                LAG(yield_dev_pct, 2) OVER (PARTITION BY country_name, crop_name ORDER BY year) AS prev2_yield_dev_pct,
+                AVG(CAST(is_shock AS FLOAT)) OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS hist_shock_rate_raw,
+                COUNT(is_shock) OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS hist_n,
+                STDEV(yield_dev_pct) OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS hist_dev_sd_raw,
+                COUNT(yield_hg_ha) OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS trend_n,
+                AVG(CASE WHEN yield_hg_ha IS NOT NULL THEN CAST(year - 2000 AS FLOAT) END)
+                    OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS trend_t,
+                AVG(LOG(yield_hg_ha)) OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS trend_ly,
+                AVG(CAST(year - 2000 AS FLOAT) * LOG(yield_hg_ha))
+                    OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS trend_tly,
+                AVG(CASE WHEN yield_hg_ha IS NOT NULL
+                         THEN CAST(year - 2000 AS FLOAT) * CAST(year - 2000 AS FLOAT) END)
+                    OVER (PARTITION BY country_name, crop_name ORDER BY year
+                    ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING)                    AS trend_tt
+            FROM w5
+        ),
+        w7 AS (
+            SELECT
+                *,
+                CASE WHEN trend_n >= @min_history_years
+                     THEN (trend_tly - trend_t * trend_ly) / NULLIF(trend_tt - trend_t * trend_t, 0)
+                END AS trend_slope
+            FROM w6
+        ),
+        w8 AS (
+            SELECT
+                *,
+                CASE WHEN hist_n >= @min_history_years THEN hist_dev_sd_raw END   AS hist_dev_sd_calc,
+                (EXP(trend_slope) - 1) * 100                                     AS yield_trend_calc,
+                (EXP(trend_ly + trend_slope * (year - 2000 - trend_t))
+                    / NULLIF(baseline_yield_hg_ha, 0) - 1) * 100                 AS trend_gap_calc
+            FROM w7
         )
         SELECT
             country_name, crop_name, year,
             yield_hg_ha, prev_yield_hg_ha, yoy_change_pct,
             baseline_yield_hg_ha, baseline_n_years, yield_dev_pct, is_shock,
-            prev_yield_dev_pct, prev_is_shock
+            prev_yield_dev_pct, prev_is_shock,
+            prev2_yield_dev_pct,
+            CASE WHEN hist_n >= @min_history_years THEN hist_shock_rate_raw END   AS hist_shock_rate_10y,
+            -- |value| < 1e-6 stored as exactly 0 (= src/config.py ZERO_SNAP): flat windows
+            CASE WHEN ABS(hist_dev_sd_calc) < 1e-6 THEN 0.0E0 ELSE hist_dev_sd_calc END AS hist_dev_sd_10y,
+            CASE WHEN ABS(yield_trend_calc) < 1e-6 THEN 0.0E0 ELSE yield_trend_calc END AS yield_trend_pct,
+            CASE WHEN ABS(trend_gap_calc)   < 1e-6 THEN 0.0E0 ELSE trend_gap_calc END   AS trend_gap_pct
         INTO #yield_features
-        FROM w5
+        FROM w8
         WHERE yield_hg_ha IS NOT NULL;
 
         PRINT '>> yield features: ' + CAST(@@ROWCOUNT AS NVARCHAR(20)) + ' rows ('
@@ -394,7 +546,9 @@ BEGIN
             cf.humidity_pct, cf.humidity_anomaly_pp,
             cf.precip_mm, cf.precip_anomaly_pct, cf.precip_z,
             cf.temp_state, cf.moisture_state,
-            t.temp_max_c, t.temp_min_c, t.wind_speed_ms, t.wind_speed_max_ms
+            t.temp_max_c, t.temp_min_c, t.wind_speed_ms, t.wind_speed_max_ms,
+            cf.humidity_z, cf.temp_max_z, cf.temp_min_z, cf.wind_speed_z,
+            cf.prev_precip_z, cf.prev_humidity_z
         INTO #stage
         FROM #yield_features yf
         JOIN silver.country c         ON c.country_name = yf.country_name
@@ -543,13 +697,15 @@ BEGIN
             yield_hg_ha, prev_yield_hg_ha, yoy_change_pct,
             baseline_yield_hg_ha, baseline_n_years, yield_dev_pct, is_shock,
             prev_yield_dev_pct, prev_is_shock,
+            prev2_yield_dev_pct, hist_shock_rate_10y, hist_dev_sd_10y, yield_trend_pct, trend_gap_pct,
             rainfall_mm, rain_dev_pct, rain_is_imputed,
             avg_temp_c, temp_anomaly_c,
             pesticides_tonnes, pesticide_intensity, pesticide_yoy_pct,
             era5_temp_c, era5_temp_anomaly_c, era5_temp_z,
             humidity_pct, humidity_anomaly_pp,
             precip_mm, precip_anomaly_pct, precip_z,
-            temp_max_c, temp_min_c, wind_speed_ms, wind_speed_max_ms
+            temp_max_c, temp_min_c, wind_speed_ms, wind_speed_max_ms,
+            humidity_z, temp_max_z, temp_min_z, wind_speed_z, prev_precip_z, prev_humidity_z
         )
         SELECT
             dc.country_key,
@@ -560,13 +716,15 @@ BEGIN
             s.yield_hg_ha, s.prev_yield_hg_ha, s.yoy_change_pct,
             s.baseline_yield_hg_ha, s.baseline_n_years, s.yield_dev_pct, s.is_shock,
             s.prev_yield_dev_pct, s.prev_is_shock,
+            s.prev2_yield_dev_pct, s.hist_shock_rate_10y, s.hist_dev_sd_10y, s.yield_trend_pct, s.trend_gap_pct,
             s.rainfall_mm, s.rain_dev_pct, s.rain_is_imputed,
             s.avg_temp_c, s.temp_anomaly_c,
             s.pesticides_tonnes, s.pesticide_intensity, s.pesticide_yoy_pct,
             s.era5_temp_c, s.era5_temp_anomaly_c, s.era5_temp_z,
             s.humidity_pct, s.humidity_anomaly_pp,
             s.precip_mm, s.precip_anomaly_pct, s.precip_z,
-            s.temp_max_c, s.temp_min_c, s.wind_speed_ms, s.wind_speed_max_ms
+            s.temp_max_c, s.temp_min_c, s.wind_speed_ms, s.wind_speed_max_ms,
+            s.humidity_z, s.temp_max_z, s.temp_min_z, s.wind_speed_z, s.prev_precip_z, s.prev_humidity_z
         FROM #stage s
         JOIN gold.dim_country dc ON dc.country_name = s.country_name
         JOIN gold.dim_crop dr    ON dr.crop_name = s.crop_name

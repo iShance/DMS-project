@@ -328,6 +328,11 @@ def build_silver(bronze: dict[str, pd.DataFrame],
 # Gold: star schema (dimensions + crop-year fact) and the flat ML view
 # ---------------------------------------------------------------------------
 
+def _snap(s: pd.Series) -> pd.Series:
+    """|value| < ZERO_SNAP -> exactly 0 (CASE WHEN ABS(x) < 1e-6 THEN 0 ELSE x END in SQL)."""
+    return s.where(s.isna() | (s.abs() >= cfg.ZERO_SNAP), 0.0)
+
+
 def _band(value: float, bands: list[tuple[str, float, float]]) -> str | None:
     if pd.isna(value):
         return None
@@ -372,8 +377,43 @@ def _yield_features(silver_yield: pd.DataFrame) -> pd.DataFrame:
     g = y.groupby(keys, sort=False)
     y["prev_yield_dev_pct"] = g.yield_dev_pct.shift(1)
     y["prev_is_shock"] = g.is_shock.shift(1)
+    y = _series_history(y)
     y = y[y.yield_hg_ha.notna()].copy()
     return y.astype({"fao_area_code": int, "fao_item_code": int})
+
+
+def _series_history(y: pd.DataFrame) -> pd.DataFrame:
+    """How volatile, shock-prone and trending a series was before this year (gold.load_gold w6/w7).
+
+    Every value uses only the HISTORY_YEARS calendar years before the crop-year:
+    window functions ROWS BETWEEN 10 PRECEDING AND 1 PRECEDING on the densified series, kept
+    only when at least MIN_HISTORY_YEARS of those years have a value. The trend is the
+    least-squares line of log(yield) on the year (centred at 2000), built from window averages.
+    """
+    k, k_min = cfg.HISTORY_YEARS, cfg.MIN_HISTORY_YEARS
+    grp = [y.country_name, y.crop_name]
+
+    def previous(s: pd.Series, fn: str) -> pd.Series:
+        lagged = s.groupby(grp, sort=False).shift(1)
+        roll = lagged.groupby(grp, sort=False).rolling(k, min_periods=k_min)
+        if fn == "std":   # two-pass standard deviation: a flat window gives exactly 0, like STDEV
+            out = roll.apply(lambda a: np.nanstd(a, ddof=1), raw=True)
+        else:
+            out = getattr(roll, fn)()
+        return out.reset_index(level=[0, 1], drop=True)
+
+    y["prev2_yield_dev_pct"] = y.groupby(grp, sort=False).yield_dev_pct.shift(2)
+    y["hist_shock_rate_10y"] = previous(y.is_shock, "mean")
+    y["hist_dev_sd_10y"] = _snap(previous(y.yield_dev_pct, "std"))
+
+    t = (y.year - 2000).astype(float).where(y.yield_hg_ha.notna())
+    ly = np.log(y.yield_hg_ha)
+    mt, my = previous(t, "mean"), previous(ly, "mean")
+    slope = (previous(t * ly, "mean") - mt * my) / (previous(t * t, "mean") - mt * mt)
+    y["yield_trend_pct"] = _snap((np.exp(slope) - 1) * 100)
+    trend_now = np.exp(my + slope * ((y.year - 2000) - mt))
+    y["trend_gap_pct"] = _snap((trend_now / y.baseline_yield_hg_ha - 1) * 100)
+    return y
 
 
 def _climate_features(temp: pd.DataFrame) -> pd.DataFrame:
@@ -384,14 +424,44 @@ def _climate_features(temp: pd.DataFrame) -> pd.DataFrame:
         humidity_mean=("humidity_pct", "mean"), humidity_n=("humidity_pct", "count"),
         precip_mean=("precip_mm", "mean"), precip_n=("precip_mm", "count"))
     n = n[(n.temp_n >= 20) & (n.humidity_n >= 20) & (n.precip_n >= 20)]
-    c = temp.merge(n, left_on="country_name", right_index=True)
+    c = temp.merge(n, left_on="country_name", right_index=True).merge(
+        _weather_z(temp), on=["country_name", "year"], how="left")
 
     out = c[["country_name", "year", "era5_temp_c", "era5_temp_z", "humidity_pct", "precip_mm",
-             "precip_z", "temp_state", "moisture_state"]].copy()
+             "precip_z", "temp_state", "moisture_state"] + WEATHER_Z_COLUMNS].copy()
     out["era5_temp_anomaly_c"] = c.era5_temp_c - c.temp_mean
     out["humidity_anomaly_pp"] = c.humidity_pct - c.humidity_mean
     out["precip_anomaly_pct"] = np.where(c.precip_mean > 0, (c.precip_mm / c.precip_mean - 1) * 100,
                                          np.nan)
+    return out
+
+
+def _weather_z(temp: pd.DataFrame) -> pd.DataFrame:
+    """The year's weather against each country's own past (gold.load_gold step 1c).
+
+    Over the gap-free ERA5 years: humidity against the previous 30 years (like temperature and
+    precipitation in Silver); NASA max/min temperature and wind speed against the previous 10
+    years (at least 5, the NASA series start in 1981); and last year's precipitation and
+    humidity z-scores (LAG).
+    """
+    era5 = temp[temp[["era5_temp_c", "humidity_pct", "precip_mm"]].notna().any(axis=1)]
+    era5 = era5.sort_values(["country_name", "year"])
+    g = era5.groupby("country_name", sort=False)
+
+    def z(col: str, k: int, min_years: int) -> pd.Series:
+        roll = g[col].shift(1).groupby(era5.country_name, sort=False).rolling(k, min_periods=min_years)
+        mean = roll.mean().reset_index(level=0, drop=True)
+        sd = roll.std().reset_index(level=0, drop=True).replace(0, np.nan)
+        return _snap((era5[col] - mean) / sd)
+
+    k, nasa = cfg.MOVING_NORMAL_YEARS, cfg.NASA_NORMAL_YEARS
+    out = era5[["country_name", "year"]].copy()
+    out["humidity_z"] = z("humidity_pct", k, k)
+    out["temp_max_z"] = z("temp_max_c", nasa, cfg.MIN_HISTORY_YEARS)
+    out["temp_min_z"] = z("temp_min_c", nasa, cfg.MIN_HISTORY_YEARS)
+    out["wind_speed_z"] = z("wind_speed_ms", nasa, cfg.MIN_HISTORY_YEARS)
+    out["prev_precip_z"] = g.precip_z.shift(1)
+    out["prev_humidity_z"] = out.groupby("country_name", sort=False).humidity_z.shift(1)
     return out
 
 
@@ -419,6 +489,12 @@ WEATHER_COLUMNS = [
     "humidity_pct", "humidity_anomaly_pp", "precip_mm", "precip_anomaly_pct", "precip_z",
     "temp_max_c", "temp_min_c", "wind_speed_ms", "wind_speed_max_ms",
 ]
+# The year's weather against each country's own past, and last year's moisture (_weather_z).
+WEATHER_Z_COLUMNS = ["humidity_z", "temp_max_z", "temp_min_z", "wind_speed_z",
+                     "prev_precip_z", "prev_humidity_z"]
+# How the country-crop series behaved in the years before the crop-year (_series_history).
+HISTORY_COLUMNS = ["prev2_yield_dev_pct", "hist_shock_rate_10y", "hist_dev_sd_10y",
+                   "yield_trend_pct", "trend_gap_pct"]
 
 
 def build_gold(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
@@ -516,10 +592,11 @@ def build_gold(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         "yield_hg_ha", "prev_yield_hg_ha", "yoy_change_pct",
         "baseline_yield_hg_ha", "baseline_n_years", "yield_dev_pct", "is_shock",
         "prev_yield_dev_pct", "prev_is_shock",
+    ] + HISTORY_COLUMNS + [
         "rainfall_mm", "rain_dev_pct", "rain_is_imputed",
         "avg_temp_c", "temp_anomaly_c",
         "pesticides_tonnes", "pesticide_intensity", "pesticide_yoy_pct",
-    ] + WEATHER_COLUMNS
+    ] + WEATHER_COLUMNS + WEATHER_Z_COLUMNS
     fact = fact[fact_cols].sort_values(["country_key", "crop_key", "year_key"]).reset_index(drop=True)
 
     return {
@@ -548,9 +625,10 @@ def ml_dataset(gold: dict[str, pd.DataFrame]) -> pd.DataFrame:
         "climate_band", "temp_band", "rain_band", "weather_condition", "temp_state", "moisture_state",
         "yield_hg_ha", "prev_yield_hg_ha", "yoy_change_pct", "baseline_yield_hg_ha",
         "yield_dev_pct", "is_shock", "prev_yield_dev_pct", "prev_is_shock",
+    ] + HISTORY_COLUMNS + [
         "rainfall_mm", "rain_dev_pct", "rain_is_imputed", "avg_temp_c", "temp_anomaly_c",
         "pesticides_tonnes", "pesticide_intensity", "pesticide_yoy_pct",
-    ] + WEATHER_COLUMNS
+    ] + WEATHER_COLUMNS + WEATHER_Z_COLUMNS
     return f[cols].sort_values(["country_name", "crop_name", "year"]).reset_index(drop=True)
 
 

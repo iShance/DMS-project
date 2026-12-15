@@ -4,13 +4,14 @@ SQL -> Python -> SQL:
   1. read the documented feature view gold.features_shock
   2. fit the baseline and the improved model with the protocol of
      src.mining.helpers (train 1990-2007 with forward-chaining CV, threshold from
-     the CV predictions, test 2008-2013), using feature set E (full + weather)
+     the CV predictions, test 2008-2013), using feature set F (full + weather +
+     weather z-scores + series history)
   3. write one row per model to ml.model_run and the test-year predictions to
      ml.shock_prediction, all tagged with model_name, model_version, run_id
      and generated_at
 
 The improved model is the model and feature set with the best CV ROC-AUC in
-notebook 02 (Bagging on feature set E), so its test metrics equal that row of
+notebook 02 (Random Forest on feature set F), so its test metrics equal that row of
 reports/tables/classification_results.csv.
 
 Run from the project root:
@@ -29,10 +30,10 @@ import pandas as pd
 from src import config as cfg
 from src.mining import helpers as mn
 
-MODEL_VERSION = "2.0"   # 2.0: feature set E, with the weather sources
+MODEL_VERSION = "3.0"   # 2.0: Bagging on set E; 3.0: Random Forest on set F (weather z-scores, series history)
 FEATURE_VIEW = "gold.features_shock"
-FEATURE_SET = "E. Full + weather data"
-IMPROVED_MODEL = "Bagging"
+FEATURE_SET = "F. E + weather z-scores + series history"
+IMPROVED_MODEL = "Random Forest"
 BASELINE_MODEL = "Last-year label rule"
 KEYS = ["country_key", "crop_key", "year_key"]
 SORT = ["country_name", "crop_name", "year"]  # same row order as ml_dataset -> same bootstrap samples
@@ -55,7 +56,8 @@ def load_features_csv() -> pd.DataFrame:
               .merge(weather, on="weather_condition_key", how="left"))
     df["year"] = df.year_key
     cols = KEYS + ["country_name", "crop_name", "region", "year"] + \
-        mn.CLIMATE + mn.CONTEXT + mn.HISTORY + mn.WEATHER + mn.WEATHER_CATEGORICAL + [mn.TARGET]
+        mn.CLIMATE + mn.CONTEXT + mn.HISTORY + mn.WEATHER + mn.WEATHER_CATEGORICAL + \
+        mn.WEATHER_Z + mn.SERIES_HISTORY + [mn.TARGET]
     return df[cols].sort_values(SORT).reset_index(drop=True)
 
 

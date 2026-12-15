@@ -26,7 +26,8 @@ ref data ----^                            feature view)    metric views)
 | Gold dataset | 16,339 crop-years · 119 countries · 10 crops · 1990-2013 · 10.2 % shocks; every row has the weather data |
 | Original climate features alone (test ROC-AUC) | 0.52-0.57: barely above chance |
 | + weather data (ERA5 precipitation and humidity, NASA temperature extremes and wind) | 0.57-0.63: weak, but real signal |
-| Production model, best of 25 by CV: Bagging on full features + weather (test 2008-2013) | ROC-AUC 0.784 (0.764 without weather) · PR-AUC 0.337 · recall 0.52 · F1 0.383 · catches 206 of 394 shocks at a 12 % false-alarm rate |
+| Production model, best of 42 by CV: Random Forest on set F = full features + weather + weather z-scores + 10-year series history (test 2008-2013) | ROC-AUC 0.801 · PR-AUC 0.380 · recall 0.54 · precision 0.31 · F1 0.395 · catches 212 of 394 shocks at a 12.1 % false-alarm rate (Bagging on set E, before the series history: 0.784 · 0.337 · F1 0.383) |
+| Why set F helps | the label is relative to a 5-year baseline, so how volatile, shock-prone and trending a series was (from earlier years only) decides how easily a 15 % drop happens; with only last year's outcome the models could not see it. Every classifier improves from E to F |
 | Dry years | driest fifth of years 15.7 % shocks vs 8.3 % in the wettest; "Hot & dry" years 14.4 % |
 | Strongest rule | last year's yield > 19.7 % below baseline AND lowest temperature > 6.8 °C AND humidity not above normal → 57 % shocks (5.4x the base rate); 51 % in the test years |
 | Strongest climate recipe | medium pesticide use AND a hot & dry year → 22 % shocks (lift 2.2); semi-arid AND low pesticide use → 20-22 % |
@@ -149,14 +150,14 @@ src/
 notebooks/
   00_smoke_test.ipynb                 runs the whole pipeline end to end (needs the database)
   01_warehouse_eda_olap.ipynb         layers, data quality, EDA, OLAP
-  02_shock_classification.ipynb       DT / NB / k-NN / Bagging / AdaBoost on feature sets A-E, rules, regression
+  02_shock_classification.ipynb       DT / NB / k-NN / Bagging / AdaBoost / RF / GB on feature sets A-F, rules, regression
   03_shock_recipes_association.ipynb  Apriori / FP-growth shock recipes
-  04_deep_learning_and_paper_tables.ipynb  neural network vs Bagging; the paper's results tables
+  04_deep_learning_and_paper_tables.ipynb  neural network vs the production model; the paper's results tables
 models/          (saved models; empty, the scoring step retrains in about 30 s)
 tests/           pytest: pipeline, mining, metrics.yml, and the SQL warehouse (when connected)
 reports/
   findings.md    results summary for the paper
-  figures/       17 figures (PNG)
+  figures/       18 figures (PNG)
   tables/        result tables (CSV)
 docs/
   bronze_report.docx, silver_report.docx, gold_report.docx   one report per layer
@@ -193,7 +194,7 @@ Notebook 01 rebuilds `data/exports/` from the raw files. Without Jupyter:
 ```bash
 python -m src.ingest.pipeline
 python -m src.mining.score --dry-run   # train and evaluate the scoring model, write nothing
-python -m src.mining.deep_model        # neural network vs Bagging, 5 feature sets x 5 seeds (~6 min)
+python -m src.mining.deep_model        # neural network vs the production model, 6 feature sets x 5 seeds (~8 min)
 ```
 
 ### Option B: SQL Server warehouse (SQL Server 2017+ on Windows)
@@ -290,18 +291,25 @@ a Mac) does not support; run the warehouse on SQL Server for Windows.
   1961-1990 normal, pesticide intensity log10(1 + tonnes), and, added in the ablation, crop, region,
   rainfall level, last year's yield outcome and the **weather data**: ERA5 temperature, humidity and
   precipitation anomalies (vs 1961-1990) and z-scores (vs the previous 30 years), NASA POWER highest and
-  lowest temperature and wind speed, and the weather condition. None of them uses the current yield:
+  lowest temperature and wind speed, and the weather condition. Set F adds the **weather z-scores**
+  (humidity against the previous 30 years, NASA extremes and wind against the previous 10, last year's
+  moisture) and the **series history** of the 10 previous years (shock rate, volatility, log-linear trend
+  and where that trend stands against the 5-year baseline). The label is relative to a 5-year baseline,
+  so how volatile, shock-prone and trending a series is decides how easily a 15 % drop happens; with only
+  last year's outcome the models could not see that. None of the features uses the current yield:
   last year's outcome is known before the season, the climate, weather and input features are annual
   values of the harvest's own calendar year. So the models detect a shock in the season it happens,
   before national yield statistics are published; they are not a pre-season forecast.
 * **Feature sets:** A climate only, B + crop/region/rainfall level, C + last year's yield (the original
-  study), D = A + weather data, E = C + weather data.
+  study), D = A + weather data, E = C + weather data, F = E + weather z-scores + series history.
 * **Evaluation:** time-ordered hold-out (train 1990-2007, test 2008-2013) plus forward-chaining CV
   inside the training years. Each model's decision threshold is chosen on the CV predictions, never on
   the test years. Metrics: Accuracy, Precision, Recall, F1, ROC-AUC, PR-AUC.
-* **Models:** Decision Tree (with IF-THEN rule extraction), Naive Bayes, k-NN, Bagging, AdaBoost, and
-  linear regression as the baseline for the continuous yield change. The production model is the best
-  of the 25 model x feature-set combinations by CV ROC-AUC (Bagging on E).
+* **Models:** Decision Tree (with IF-THEN rule extraction), Naive Bayes, k-NN, Bagging, AdaBoost,
+  Random Forest, Gradient Boosting (histogram-based), and linear regression as the baseline for the
+  continuous yield change. The production model is the best of the 42 model x feature-set combinations
+  by CV ROC-AUC (Random Forest on F). A random forest offers each split a random subset of features, so
+  the strong last-year feature cannot dominate every tree as it does in plain Bagging.
 * **Association rules:** Apriori, cross-checked with FP-growth, on discretised climate, weather, input,
   history, crop and region items, ranked by support, confidence and lift.
 

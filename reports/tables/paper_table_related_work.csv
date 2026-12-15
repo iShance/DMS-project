@@ -7,4 +7,4 @@ temperature + weather,benharraf2026,"ERA5 reanalysis + FAO yields, 5 North Afric
 temperature + weather,saberali2025,"NASA POWER and ERA5 vs station data, Iran",2013-2023,,crop-model simulation,CSM-CERES-Wheat,yield NRMSE 23.2-27.2 %
 pesticides,lykhovyd2026,"Kaggle crop yield dataset (yield, rainfall, temperature, pesticides), 28,242 records",,,yield regression,Extra Trees,"R2 0.991; RMSE 8,283 hg/ha"
 pesticides,olguin2024,"FAO pesticide-use statistics, 17 Latin American countries",1990-2021,,"descriptive (PCA, correlation)",-,correlations with harvested area
-all four,this work,"Gold: 16,339 crop-years, 119 countries, 10 crops",1990-2013,"temporal: train 1990-2007, test 2008-2013",shock classification (10.2 % positives),Bagging,ROC-AUC 0.784; PR-AUC 0.337; F1 0.383
+all four,this work,"Gold: 16,339 crop-years, 119 countries, 10 crops",1990-2013,"temporal: train 1990-2007, test 2008-2013",shock classification (10.2 % positives),Random Forest,ROC-AUC 0.801; PR-AUC 0.380; F1 0.395

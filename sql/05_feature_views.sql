@@ -41,6 +41,11 @@ SELECT
     f.is_shock,
     f.prev_yield_dev_pct,
     f.prev_is_shock,
+    f.prev2_yield_dev_pct,
+    f.hist_shock_rate_10y,
+    f.hist_dev_sd_10y,
+    f.yield_trend_pct,
+    f.trend_gap_pct,
     f.rainfall_mm,
     f.rain_dev_pct,
     f.rain_is_imputed,
@@ -60,7 +65,13 @@ SELECT
     f.temp_max_c,
     f.temp_min_c,
     f.wind_speed_ms,
-    f.wind_speed_max_ms
+    f.wind_speed_max_ms,
+    f.humidity_z,
+    f.temp_max_z,
+    f.temp_min_z,
+    f.wind_speed_z,
+    f.prev_precip_z,
+    f.prev_humidity_z
 FROM gold.fact_crop_year f
 JOIN gold.dim_country c       ON c.country_key = f.country_key
 JOIN gold.dim_crop cr         ON cr.crop_key = f.crop_key
@@ -82,8 +93,13 @@ GO
 --             precip_anomaly_pct, precip_z, temp_max_c, temp_min_c,
 --             wind_speed_ms, wind_speed_max_ms, weather_condition
 --             (annual values of the same calendar year as the harvest)
+--   weather z humidity_z, temp_max_z, temp_min_z, wind_speed_z (the year
+--             against the country's own past), prev_precip_z, prev_humidity_z
+--             (last year's moisture)
+--   series    prev2_yield_dev_pct, hist_shock_rate_10y, hist_dev_sd_10y,
+--   history   yield_trend_pct, trend_gap_pct (the 10 years before the crop-year)
 --   label     is_shock
--- Feature sets A-E in src/mining/helpers.py are subsets of these columns.
+-- Feature sets A-F in src/mining/helpers.py are subsets of these columns.
 -- ---------------------------------------------------------------------------
 CREATE OR ALTER VIEW gold.features_shock AS
 SELECT
@@ -110,6 +126,17 @@ SELECT
     f.wind_speed_ms,
     f.wind_speed_max_ms,
     w.weather_condition,
+    f.humidity_z,
+    f.temp_max_z,
+    f.temp_min_z,
+    f.wind_speed_z,
+    f.prev_precip_z,
+    f.prev_humidity_z,
+    f.prev2_yield_dev_pct,
+    f.hist_shock_rate_10y,
+    f.hist_dev_sd_10y,
+    f.yield_trend_pct,
+    f.trend_gap_pct,
     f.is_shock
 FROM gold.fact_crop_year f
 JOIN gold.dim_country c ON c.country_key = f.country_key
